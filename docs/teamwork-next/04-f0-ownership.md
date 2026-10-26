@@ -23,7 +23,8 @@ F0 只保留编号，不添加会自动执行的空迁移。INT 合入各迁移�
 | F1 | plugins/teamwork/test/{fakes,contracts,mocks}/** |
 | F2 | control-plane/test/managed-runtime/** |
 | P1 | control-plane/src/services/execution/**；149_managed_executions.sql |
-| R1 | agents/claude-code/**；docs/teamwork-next/runtime-mount-probe.md |
+| R0 | docs/teamwork-next/runtime-mount-probe.md；internal/types/mount-probe.ts 及 schema 测试（均 NEW） |
+| R1 | agents/claude-code/**；开工依赖 F0/R0，不再拥有 probe schema |
 | R2 | internal/acp-adapter/**；agents/{codex,goose}/** |
 | R3 | internal/dsh-adapter/**；agents/dsh/** |
 | D1 | plugins/teamwork/server/db/**；150_teamwork_domain.sql |
@@ -36,14 +37,16 @@ F0 只保留编号，不添加会自动执行的空迁移。INT 合入各迁移�
 | U1 | web/src/plugins/{types,registry}.ts；web/src/lib/{host,plugin-loader,plugin-lazy-registry}.ts；web/src/lib/session-view/**；web/src/hooks/useFleetApps.ts；control-plane/src/routes/plugins.ts；control-plane/src/services/db/plugins.ts |
 | U2 | plugins/teamwork/web/board/**；plugins/teamwork/web/{api,query}.ts |
 | U3 | plugins/teamwork/web/detail/**（work-items/** 留给 M3）；plugins/teamwork/web/{sse,capabilities}.ts |
-| I1 | plugins/teamwork/server/index.ts；plugins/teamwork/worker/register.ts；plugins/teamwork/web/{index.ts,build.mjs}；control-plane/e2e/teamwork/app.ts |
+| I1a | plugins/teamwork/server/index.ts、plugins/teamwork/worker/register.ts（MODIFY F0 空入口）；control-plane/e2e/teamwork/app.ts（NEW） |
+| I1b | control-plane/src/teamwork-assembly.ts、control-plane/e2e/teamwork/real-app.ts、control-plane/e2e/teamwork/execution/**（NEW） |
+| I1c | plugins/teamwork/web/index.ts（MODIFY F0 空入口）、plugins/teamwork/web/build.mjs（NEW） |
 | Q1 | control-plane/e2e/teamwork/{domain,property}/** |
 | Q2 | web/e2e/teamwork/**；control-plane/e2e/teamwork/ui/** |
 | Q3 | control-plane/e2e/teamwork/lifecycle/**；docs/teamwork-next/reports/** |
 | M1 | plugins/teamwork/server/db/work-items.ts（D1→M1）；plugins/teamwork/server/tools-members.ts；152_teamwork_members.sql |
 | M2 | plugins/teamwork/server/reconcile/members.ts；plugins/teamwork/server/resources/member.ts |
 | M3 | plugins/teamwork/web/detail/work-items/** |
-| I2 | plugins/teamwork/server/index.ts、web/index.ts（I1→X→I2）；control-plane/e2e/teamwork/members/** |
+| I2 | plugins/teamwork/server/index.ts、plugins/teamwork/web/index.ts（I1a/I1c→X→I2）；control-plane/e2e/teamwork/members/** |
 
 ### P2 入口集中锁
 
@@ -86,3 +89,23 @@ F0 只保留编号，不添加会自动执行的空迁移。INT 合入各迁移�
 6. 原方案 README 的“本次只交付方案”与 03 的“尚未启动”保留为来源快照；本次实施进度以 05-f0-report.md 为准。README 中“G0 预留编号”明确由 F0 完成，G0 还需要 F1/F2。
 7. F0 只交付类型/schema/检查，没有可调用的假业务入口。目录占位不构成 F1 或其它 WP 实现。
 8. F0 另拥有 control-plane/vitest.config.ts 的 managed-runtime 测试发现配置；其它 CP 测试行为不变。该配置随后仅由 INT 处理公共变更。
+
+## 3.1 差异归属（2026-10-26）
+
+本节与新版 03 的依赖表优先于上方保留的旧基线说明。方案来源为原目录未提交的 3.1-draft 文件，plan_commit 尚未由 INT 提供，不虚构 SHA。F0 在自己的提交中保存来源快照，不代表原目录或集成分支已提交该方案。
+
+- NEW：internal/types/plugin-extensions.ts；PluginGuard/PluginGuardRegistry/McpScopeRegistry 只定义接口，U1/P2 分别实现；F1 提供两个 registry fake。
+- MODIFY：control-plane/Dockerfile、scheduler/Dockerfile；control-plane/tsconfig.json、scheduler/tsconfig.json、web/tsconfig.json、web/vite.config.ts；scheduler/package.json 和 scheduler/package-lock.json（添加运行时 zod）。
+- MODIFY：根 package.json（逐包检查入口）、control-plane/package.json、web/package.json（检查入口）、internal/types/package.json（公共子路径导出）。这些修改不改变依赖，原有对应 lockfile 不需刷新；根 package-lock.json 已存在，但不是子包依赖管理器。
+- NEW：plugins/teamwork/package.json、package-lock.json、tsconfig.json、tsconfig.build.json、vitest.config.ts、biome.json、scripts/**；插件构建产物忽略，不引入 npm workspace。
+- NEW：control-plane/src/mcp/scope-registry.ts（P2）；MODIFY：control-plane/src/mcp/server.ts、tools.ts。旧 Preview 注册仅 X 删除。
+- NEW：所有专属新子树内的实现文件（plugins/teamwork/server 下各业务模块、web/board、web/detail、test/fakes/contracts/mocks、control-plane/test/managed-runtime、control-plane/src/services/execution）。F0 占位 index 随 I1a/I1c MODIFY，不能以占位存在为已实现。
+- MODIFY：上述 P2/U1/X 清单中的既有文件；DELETE：X 的 web/src/components/teamwork/TeamworkSection.tsx、TeamworkTimeline.tsx、control-plane/src/routes/teamwork.ts、services/teamwork.ts、services/db/teamwork.ts；其它 X 文件只移除旧路径相关代码，不能整文件删除。
+- NEW：149/150/151/152 预留 SQL；M1 无新增约束时不创建 152。
+- X MODIFY：control-plane/src/teamwork-assembly.ts（I1b→X），复用同一个 registerTeamwork；server/index.ts/worker/register.ts 由 I1a→X，web/index.ts 由 I1c→X。
+
+R1/R2 开工依赖增加 R0；T3 改为 D1/F1/R0。I1a→Q1 完成 G2-D；I1b 依赖 I1a/Q1/P2/U1，完成 G2-E；I1c 依赖 I1a/U1/U2/U3；Q2 依赖 Q1/I1c；X 依赖 Q2/I1b。G2-D 与 G2-E 均是发布前置。当前只允许 F0 active，后续按 03 的串行顺序由 INT 派发。
+
+镜像目录：CP backend 的 /app 对应 control-plane，插件 /plugins/teamwork、公共类型 /internal/types；CP frontend /app/web、插件 /app/plugins/teamwork；scheduler /app/scheduler、插件 /app/plugins/teamwork。builder 安装插件锁定依赖；最终镜像只保留 bundle，外部 zod 由各消费包生产依赖提供，Dockerfile 在最终阶段运行 schema 加载 smoke。Web 使用 Host 的 React/SDK；插件当前仅引用 React 类型、不安装第二份 React，I1c 的 IIFE 必须将 Host React/SDK 外置，沿用 Web dedupe。
+
+Docker 不可用时镜像构建与最终镜像 smoke 必须保持待验收，不能以本地 smoke 或类型检查标绿。

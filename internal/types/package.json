@@ -6,7 +6,8 @@
   "exports": {
     ".": "./index.ts",
     "./managed-execution": "./managed-execution.ts",
-    "./managed-session": "./managed-session.ts"
+    "./managed-session": "./managed-session.ts",
+    "./plugin-extensions": "./plugin-extensions.ts"
   },
   "dependencies": {
     "zod": "^4.3.6"

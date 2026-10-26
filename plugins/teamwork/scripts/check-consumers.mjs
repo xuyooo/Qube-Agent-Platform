@@ -14,9 +14,9 @@ for (const consumer of consumers) {
   await mkdir(dir, { recursive: true })
   const source = `import { TaskStatusSchema } from '@qap/teamwork/contracts';
 import type { TeamworkClient, WorkItem } from '@qap/teamwork/contracts';
-import type { Repos, ExecutionPort } from '@qap/teamwork/ports';
+${consumer === 'web' ? '' : "import type { Repos, ExecutionPort } from '@qap/teamwork/ports';"}
 import '@qap/teamwork/${consumer === 'web' ? 'web' : consumer === 'scheduler' ? 'worker' : 'server'}';
-export type Consumer = [TeamworkClient, WorkItem, Repos, ExecutionPort];
+export type Consumer = [TeamworkClient, WorkItem${consumer === 'web' ? '' : ', Repos, ExecutionPort'}];
 export const states = TaskStatusSchema.options;
 `
   await writeFile(resolve(dir, 'consumer.ts'), source)
@@ -29,16 +29,9 @@ export const states = TaskStatusSchema.options;
           noEmit: true,
           composite: false,
           incremental: false,
-          baseUrl: root,
           ignoreDeprecations: '6.0',
           types: ['node'],
           typeRoots: [resolve(plugin, 'node_modules/@types')],
-          paths: {
-            '@qap/teamwork/*': ['plugins/teamwork/*/index.ts'],
-            '@qap/teamwork/contracts': ['plugins/teamwork/contracts/index.ts'],
-            '@qap/teamwork/ports': ['plugins/teamwork/server/ports.ts'],
-            '@qap/teamwork/worker': ['plugins/teamwork/worker/register.ts'],
-          },
         },
         include: [resolve(dir, 'consumer.ts')],
         exclude: [],

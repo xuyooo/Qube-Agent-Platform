@@ -19,6 +19,8 @@
     "noUncheckedSideEffectImports": true,
     "baseUrl": ".",
     "paths": {
+      "@qap/teamwork/contracts": ["../plugins/teamwork/contracts/index.ts"],
+      "@qap/teamwork/web": ["../plugins/teamwork/web/index.ts"],
       "@/*": ["./src/*"],
       "@qap/types": ["../internal/types"],
       "@qap/sse-consumer": ["../internal/sse-consumer/src"],

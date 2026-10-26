@@ -1,6 +1,6 @@
 # 实施契约与验收边界
 
-状态：3.0-draft 的设计契约。F0 将本文落实为可编译类型与运行时 schema 后冻结；以下路径为待创建目标，不代表已有实现。
+状态：3.1-draft 的设计契约。F0 将本文落实为可编译类型与运行时 schema 后冻结；以下路径为待创建目标，不代表已有实现。
 
 ## 1. 所有权与依赖方向
 
@@ -11,7 +11,7 @@
 - plugins/teamwork/server/db/tx.ts：实现 WithTx，复用 pg client；队列 adapter 的 executeSql 必须使用同一事务连接，不能退回 pool.query。
 - shared fake 全部在 plugins/teamwork/test/fakes/**；各工作包只消费，由 F1 维护。测试用 fake 与生产模块组装相同接口。
 
-F0 冻结以下 ports：ExecutionPort（dispatch/get/interrupt/resolve/respond/subscribe）、Repos、StateMachine、Reconciler、RunLifecycle、ContextBuilder、ResourceManager、LifecycleGuard、QueuePort、Clock、TeamworkClient（Web 领域客户端）、HostSessionView、PluginManifest。各模块通过工厂注入，不引入通用事件总线。
+F0 冻结以下 ports：ExecutionPort（dispatch/get/interrupt/resolve/respond/subscribe）、Repos、StateMachine、Reconciler、RunLifecycle、ContextBuilder、ResourceManager、LifecycleGuard、QueuePort、Clock、TeamworkClient（Web 领域客户端）、HostSessionView、PluginManifest、PluginGuard/PluginGuardRegistry、McpScopeRegistry。各模块通过工厂注入，不引入通用事件总线。
 
 Tx 的 query 与 QueuePort 所需 db adapter 明确定型，不使用 unknown 或 any 隐藏事务连接；优先从当前安装的 pg/pg-boss 类型提取最小接口。F0 实际检查已安装类型及调用方式，给出编译样例，不能仅按库名猜测能力。
 
@@ -96,15 +96,15 @@ AFS 路径按 task/work_item/run 隔离输出；Agent 不共同覆盖 deliverabl
 
 所有 create/mount/seal/unmount/revoke 步骤持久化。只有 create 对象允许过期接手与迟到孤儿回收；mutate_mount 不确定时整挂载点禁止继续修改，直到旧操作失效证据成立。人工证据不能只写“已重启”。资源恢复基线不依赖尚未存在的 AFS 服务端序号能力。
 
-R1 先决定 probe 来源：优先现有 AFS 状态接口；缺失则在四种 agent-server 增加受认证的只读 mount 观察端点。观察只能证明当前挂载模式，不能证明旧请求永不生效。R1 的条件变更与 endpoint 由 R1/R2/R3 各自实现，资源模块不跨 runtime 写文件。
+R0 先决定 probe 来源：优先现有 AFS 状态接口；缺失则在四种 agent-server 增加受认证的只读 mount 观察端点。观察只能证明当前挂载模式，不能证明旧请求永不生效。R0 冻结的条件变更与 endpoint 由 R1/R2/R3 各自实现，资源模块不跨 runtime 写文件。
 
 ## 7. 共享 fake 与契约测试
 
-F1 交付：FakeExecution、FakeRuntime HTTP、InMemoryRepos、FakeClock、FakeQueue、FakeAfs，以及 RunLifecycle/ResourceManager/ContextBuilder/LifecycleGuard 的脚本化 fake。不能只提供底层 AFS fake 却让命令工作包等待真实 ResourceManager。
+F1 交付：FakeExecution、FakeRuntime HTTP、FakePluginGuardRegistry、FakeMcpScopeRegistry、InMemoryRepos、FakeClock、FakeQueue、FakeAfs，以及 RunLifecycle/ResourceManager/ContextBuilder/LifecycleGuard 的脚本化 fake。不能只提供底层 AFS fake 却让命令工作包等待真实 ResourceManager。
 
 所有 fake 必须 implements 冻结 port；真实 repo 与内存 repo 跑同一 contract suite。模拟事务回滚、唯一约束、事件乱序、重复 hook、runtime 换实例、ACK 丢失、迟到 cancel、迟到 mount、只读回退、权限撤销、慢调用续租。FakeQueue 必须能证明回滚无消息，但真实 PG/pg-boss 同事务仍需独立集成测试。
 
-F0 在 contracts/client.ts 冻结 TeamworkClient：list/get/commands/inputs/respond，以及 workItems/runs/sessions/artifacts/activity 查询和业务事件订阅适配接口。U2 的 api.ts/query.ts 实现它；U3 只通过 props/Provider 注入消费冻结接口，不依赖 U2 尚未合入的实现。F1 提供 FakeTeamworkClient，I1 统一装配真实实现。
+F0 在 contracts/client.ts 冻结 TeamworkClient：list/get/commands/inputs/respond，以及 workItems/runs/sessions/artifacts/activity 查询和业务事件订阅适配接口。U2 的 api.ts/query.ts 实现它；U3 只通过 props/Provider 注入消费冻结接口，不依赖 U2 尚未合入的实现。F1 提供 FakeTeamworkClient，I1c 统一装配真实实现。
 
 UI 共享 API mock 由 F1 按 schema 生成，覆盖七状态、分页、409、断线、unknown 与待验收；不得伪造生产进展。F2 用 fake runtime 先跑通 runtime 契约 runner，因此 runtime 工作包无需等 Core 完成才测试。
 
@@ -119,7 +119,37 @@ UI 共享 API mock 由 F1 按 schema 生成，覆盖七状态、分页、409、�
 
 属性测试覆盖 dispatch/interrupt/resolve、reconcile 与命令并发，每个场景至少 500 个可复现种子，失败保留事件序列。代码对照验收与模拟故障仅证明其覆盖范围，不能标记真实运行验收已通过。
 
-## 9. F0 编译契约定位（2026-10-26）
+## 9. 仓库落地与文件归属（3.1 修订）
+
+### SQL 唯一加载目录
+
+保留 control-plane/src/services/db/pool.ts 的现有加载规则。所有 SQL 放在 control-plane/migrations/，Plugin 的 server/db 仅放仓库实现，不另建迁移加载器。以下沿用 F0 工作区预留，合入前由 INT 再检查编号占用；冲突则先更新全套清单再编码，不覆盖已有 SQL。
+
+| Owner | 精确路径 | 用途 |
+|---|---|---|
+| P1 | control-plane/migrations/149_managed_executions.sql | 执行账本与通用 Session 所有权 |
+| D1 | control-plane/migrations/150_teamwork_domain.sql | teamwork_v3_* 领域结构，含 WorkItem |
+| X | control-plane/migrations/151_teamwork_cutover.sql | 经确认的数据处置；不推导历史状态，不做兼容迁移 |
+| M1 | control-plane/migrations/152_teamwork_members.sql | 仅确需新增成员约束时创建；不造空 SQL |
+
+### 构建与依赖
+
+根目录不是 npm workspace；根 package-lock.json 存在，但不能管理子包依赖。保持现有逐包安装及 internal/types 的源码引用方式，不引入 workspace 改造。F0 冻结真实 import 示例、tsconfig paths、打包解析及运行时依赖落点，不只写一个类型 alias。
+
+F0 允许修改的构建文件明确为：control-plane/Dockerfile、scheduler/Dockerfile；根及 control-plane、scheduler、web、internal/types 的 package.json/package-lock.json（仅确有依赖变化时更新已有 lockfile）；control-plane/tsconfig.json、scheduler/tsconfig.json、web/tsconfig.json、web/vite.config.ts；plugins/teamwork/package.json、package-lock.json、tsconfig.json、tsconfig.build.json、vitest.config.ts、biome.json、scripts/**；control-plane/vitest.config.ts 的 runner 发现配置。新增插件配置标 NEW，已有文件标 MODIFY。业务前端入口和 web/build.mjs 留给 I1c，F0 只冻结构建接口及空骨架。
+
+CP 后端阶段的目录布局为 /app 对应 control-plane，仓库相对源码依赖位于 /internal 与 /plugins/teamwork；CP 前端为 /app/web，插件位于 /app/plugins/teamwork。scheduler 按自身 Dockerfile 的 /app/scheduler 布局保留 /app/plugins/teamwork。COPY、依赖安装和解析路径必须一起验证。源码打包不代表外部 npm 依赖已打包：运行时 external 依赖须在最终镜像可解析，不能只存在于 builder 的插件 node_modules。Web 复用 Host 的 React/SDK 单例，避免重复安装造成上下文隔离。
+
+F0 完成标准包含 CP、scheduler 镜像构建、最终镜像依赖加载 smoke、Web bundle 构建。无 Docker 环境时记录待验收并交由具备环境的执行者完成，不能用 tsc 通过替代镜像门禁。此时仍不注册 Teamwork 生产入口。X 再验证真实生产装配。
+
+### 通用扩展点与真实装配
+
+F0 在新增 internal/types/plugin-extensions.ts 冻结最小通用接口，不引用 Task/Run schema：PluginGuard 接收服务端认证主体、plugin ID、disable/uninstall 操作，返回允许或结构化拒绝原因；PluginGuardRegistry 按 plugin ID 注册、查找及注销 guard。U1 的 plugins 路由必须先 await guard，拒绝或异常时不修改安装/启用状态；T6 负责领域检查。授权不能交给调用者自报。并发 start/drain/disable 仍由 T6 对 PluginSettings 同行加锁保障，不能把一次外部检查当作互斥锁。
+
+McpScopeRegistry 注册 scope resolver/tool factory，以经认证的 Session 上下文解析工具，不向 Core 暴露领域表。P2 新建 control-plane/src/mcp/scope-registry.ts 实现通用注册，并修改 server.ts 的硬编码入口；移除旧 Preview 生产注册在 X 完成。注册名重复应失败，不静默覆盖。F1 提供两个 registry fake，I1a 使用它们，避免隐性依赖 U1/P2。
+
+I1a 维护唯一 registerTeamwork(deps)；I1b 在 control-plane/src/teamwork-assembly.ts 注入真实平台依赖并由 real-app.ts 验证，X 复用该装配接入生产。I1c 仅负责前端接线，三者不共同写一个入口。G2-D 使用真实 PG/队列与 FakeExecution/FakeAfs；G2-E 使用真实 Core/runtime 和 scope/guard 实现；G3 可用 G2-D 的测试 API 验证 UI。发布前仍须完整 G2 与 G4 的真实 AFS 验收。
+## 10. F0 编译契约定位（2026-10-26）
 
 可编译事实以 `internal/types/managed-{execution,session}.ts`、`plugins/teamwork/contracts/index.ts` 和 `plugins/teamwork/server/ports.ts` 为准。公共 types 通过独立子路径导出，避免普通 Core 消费者意外加载新契约。所有 wire schema 使用 Zod 4，可通过 `z.toJSONSchema` 导出。
 
@@ -134,3 +164,4 @@ UI 共享 API mock 由 F1 按 schema 生成，覆盖七状态、分页、409、�
 - Plugin 测试发现 `test/**/*.test.ts`，CP 测试发现 `test/managed-runtime/**/*.test.ts`；F1/F2 新目录无需改动冻结测试配置。
 
 本节冻结 HTTP 形状，不替代 F2 的并发、故障、412 副作用前置及定向 interrupt 隔离测试。F0 测试中的四个 Runtime 名称仅验证共用协议 schema，不声称运行过四种 Runtime。
+

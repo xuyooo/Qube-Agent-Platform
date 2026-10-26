@@ -84,6 +84,11 @@ export default defineConfig(({ mode }) => {
     ],
     resolve: {
       alias: {
+        '@qap/teamwork/contracts': path.resolve(
+          __dirname,
+          '../plugins/teamwork/contracts/index.ts',
+        ),
+        '@qap/teamwork/web': path.resolve(__dirname, '../plugins/teamwork/web/index.ts'),
         '@': path.resolve(__dirname, './src'),
         '@qap/types': path.resolve(__dirname, '../internal/types/index.ts'),
         '@qap/sse-consumer': path.resolve(

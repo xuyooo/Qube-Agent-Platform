@@ -36,6 +36,13 @@ import type {
 
 export type { ExecutionPort } from '../../../internal/types/managed-execution.js'
 export type {
+  PluginGuard,
+  PluginGuardRegistry,
+  McpScopeRegistry,
+  McpScopeRegistration,
+  McpSessionContext,
+} from '../../../internal/types/plugin-extensions.js'
+export type {
   TeamworkClient,
   HostSessionView,
   PluginManifest,

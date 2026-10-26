@@ -38,6 +38,13 @@ COPY internal/theme /app/internal/theme
 # and tsconfig path "../internal/ui-sdk/src/index.ts"; deps resolve from web/node_modules.
 COPY internal/ui-sdk /app/internal/ui-sdk
 
+# Teamwork is a separate source package; no production entry is registered in F0.
+COPY plugins/teamwork/package.json plugins/teamwork/package-lock.json /app/plugins/teamwork/
+RUN cd /app/plugins/teamwork && npm ci --ignore-scripts
+COPY plugins/teamwork/contracts /app/plugins/teamwork/contracts
+COPY plugins/teamwork/web /app/plugins/teamwork/web
+COPY plugins/teamwork/server/ports.ts /app/plugins/teamwork/server/ports.ts
+
 # Build-time environment for vite — these are baked into the bundle.
 # Each is optional; unset means the corresponding feature degrades gracefully
 # (e.g. docs link hidden).
@@ -106,7 +113,15 @@ COPY internal/titlegen /internal/titlegen
 # have to share, so the module has to be present to resolve.
 COPY internal/agent-usage /internal/agent-usage
 
+COPY plugins/teamwork/package.json plugins/teamwork/package-lock.json /plugins/teamwork/
+RUN cd /plugins/teamwork && npm ci --ignore-scripts
+COPY plugins/teamwork/contracts /plugins/teamwork/contracts
+COPY plugins/teamwork/server /plugins/teamwork/server
+COPY plugins/teamwork/worker /plugins/teamwork/worker
+COPY plugins/teamwork/scripts /plugins/teamwork/scripts
+
 RUN npm run build
+RUN node /plugins/teamwork/scripts/build-smoke.mjs /app/dist/teamwork-contract-smoke.js
 
 # Runtime image — minimal deps, prebuilt dist
 FROM node:22-bookworm-slim
@@ -126,6 +141,8 @@ RUN sed -i '/"workspaces"/d' package.json
 RUN npm ci --omit=dev
 
 COPY --from=backend-builder /app/dist ./dist
+# Verifies external zod is available from final production dependencies.
+RUN node dist/teamwork-contract-smoke.js
 COPY control-plane/migrations ./migrations
 COPY control-plane/proto ./proto
 COPY --from=frontend-builder /app/web/dist ./web/dist

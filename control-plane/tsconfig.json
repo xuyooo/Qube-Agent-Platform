@@ -5,7 +5,12 @@
     "moduleResolution": "bundler",
     "strict": true,
     "skipLibCheck": true,
-    "types": ["node"]
+    "types": ["node"],
+    "paths": {
+      "@qap/teamwork/contracts": ["../plugins/teamwork/contracts/index.ts"],
+      "@qap/teamwork/ports": ["../plugins/teamwork/server/ports.ts"],
+      "@qap/teamwork/server": ["../plugins/teamwork/server/index.ts"]
+    }
   },
   "include": ["src/**/*", "e2e/**/*"],
   "exclude": ["web", "agent", "node_modules", "dist"]

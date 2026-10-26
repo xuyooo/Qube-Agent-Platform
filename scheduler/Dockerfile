@@ -20,7 +20,15 @@ COPY internal/types /app/internal/types
 # from src/title-gen.ts; esbuild bundles it. It has no external deps of its own.
 COPY internal/titlegen/src /app/internal/titlegen/src
 
+COPY plugins/teamwork/package.json plugins/teamwork/package-lock.json /app/plugins/teamwork/
+RUN cd /app/plugins/teamwork && npm ci --ignore-scripts
+COPY plugins/teamwork/contracts /app/plugins/teamwork/contracts
+COPY plugins/teamwork/server /app/plugins/teamwork/server
+COPY plugins/teamwork/worker /app/plugins/teamwork/worker
+COPY plugins/teamwork/scripts /app/plugins/teamwork/scripts
+
 RUN npm run build
+RUN node /app/plugins/teamwork/scripts/build-smoke.mjs /app/scheduler/dist/teamwork-contract-smoke.js
 
 # Runtime stage — only prod deps + bundled dist
 FROM node:22-bookworm-slim
@@ -32,5 +40,6 @@ COPY scheduler/package.json scheduler/package-lock.json ./
 RUN npm ci --omit=dev
 
 COPY --from=builder /app/scheduler/dist ./dist
+RUN node dist/teamwork-contract-smoke.js
 
 CMD ["node", "dist/index.js"]
