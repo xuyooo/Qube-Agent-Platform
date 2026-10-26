@@ -70,3 +70,9 @@
 | 副本清理 | 比对所有文件与 F0 已提交内容一致后，仅删除主 checkout 未跟踪的 docs/teamwork-next；若有额外内容或受跟踪文件则停止清理 |
 
 本节替代 §4 的“本次不执行提交/建分支”限制。集成分支可先纳入 F0 候选及统一文档供审查，但 F0 仍 in_review；候选进入分支不等于验收通过，F1 必须继续等待全部门禁。plan_commit 取 F0 分支上本次统一方案的提交 SHA（由交付记录给出，避免自引用提交 SHA）；后续 task 必须读取该提交或其后继。05 保留原始 3.1 测试记录，新增 harness 等尚待 F0 实施。
+
+## 6. 本次合流结果
+
+统一方案 plan_commit：6180dea45d6c244d2907b9f038dd087176286d4c，提交于 codex/teamwork-f0；本地 codex/teamwork-integration 已从记录的 base 快进纳入该候选。主 checkout 保持 codex/webhook-array-filter，7 份未跟踪文档逐文件与已提交内容比对一致后已删除。权威文档从 F0/集成分支读取，不再从原 checkout 复制。此前章节的“未提交/集成分支未建立”是合流前记录，以本节为准。
+
+本次只提交方案；migrations.ts 抽取、harness、类型版本对齐及新增验收尚待 F0 实施。F0 继续 in_review，后续 task 未唤醒；未 push、合并 main 或部署。原 05 报告保留不改。
