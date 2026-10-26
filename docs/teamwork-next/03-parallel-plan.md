@@ -1,6 +1,6 @@
 # 多 Agent 并行开发任务板
 
-版本：3.1-draft · 日期：2026-10-26。已有 8 个 task 下发；当前按用户要求串行推进，仅 F0 获准继续，其他 task 等待。任务衔接见 [版本与接手规则](06-plan-handoff.md)。本文支持多模型并行，但波次不是自动唤醒授权。
+版本：3.2.1-draft · 日期：2026-10-26。已有 8 个 task 下发；当前按用户要求串行推进，仅 F0 获准继续，其他 task 等待。任务衔接见 [版本与接手规则](06-plan-handoff.md)。本文支持多模型并行，但波次不是自动唤醒授权。
 
 ## 1. 派发规则
 
@@ -18,7 +18,7 @@
 
 | WP / Owner | 交付及允许修改路径 | 开工依赖 | 合入依赖 | 独立完成标准 |
 |---|---|---|---|---|
-| F0 / INT+契约 | 固定 main、冲突清单、SQL 编号；internal/types/{managed-execution,managed-session}.ts；plugins/teamwork/{contracts/**,server/ports.ts,package.json,tsconfig.json,测试/构建配置}；所有空目录/index；02-contracts §9 列出的 Dockerfile、逐包构建配置和 lockfile；新增 internal/types/plugin-extensions.ts 冻结 PluginGuardRegistry/McpScopeRegistry；本文基线记录 | 无 | 无 | 所有公开类型包括 Tx、TeamworkClient 完整可编译；CP/Web/scheduler 消费空包构建通过；镜像构建及生产依赖加载检查通过；测试命令可执行；导入禁区检查 |
+| F0 / INT+契约 | 固定 main、冲突清单、SQL 编号；internal/types/{managed-execution,managed-session}.ts；plugins/teamwork/{contracts/**,server/ports.ts,package.json,tsconfig.json,测试/构建配置}；所有空目录/index；02-contracts §11 的独立 PG 测试配置/harness；§9 列出的 Dockerfile、逐包构建配置和 lockfile；新增 internal/types/plugin-extensions.ts 冻结 PluginGuardRegistry/McpScopeRegistry；本文基线记录 | 无 | 无 | 所有公开类型包括 Tx、TeamworkClient 完整可编译；CP/Web/scheduler 消费空包构建通过；镜像构建及生产依赖加载检查通过；test:teamwork harness smoke 通过（真实 PG）；测试命令可执行；导入禁区检查 |
 | F1 / QA-fake | plugins/teamwork/test/{fakes,contracts,mocks}/**，全部共享 fake、FakeTeamworkClient 与 API mock | F0 | 无 | 全部 port 实现、自测故障开关与事务回滚；不依赖业务实现 |
 | F2 / QA-runtime | control-plane/test/managed-runtime/**，共享 HTTP 契约 runner、E/O 测试工具 | F0 | F1 | 对 FakeRuntime 全绿；测试四种 runtime 的启动参数明确 |
 | P1 / Core | control-plane/src/services/execution/**，新执行 repo/adapter/facts/projection；control-plane/migrations/149_managed_executions.sql | F0 | F1、F2 | 对 fake 完成 E 核心测试；未接入生产入口，无运行时 NotImplemented 暴露 |
@@ -34,20 +34,20 @@
 | T4 / 上下文工具 | plugins/teamwork/server/{context,templates,tools,scope-resolver}.ts、templates/** 及测试 | D1、F1 | 无 | 冻结模板、run_ref 越权/迟到拒绝、普通 call_agent 不暴露；用 FakeMcp/ResourceManager |
 | T5 / 编排 | plugins/teamwork/server/reconcile/**、worker/{reconcile,sweep}.ts、server/internal-routes.ts 及测试 | D1、F1 | 无 | 纯判定+事务外动作、事件/补扫、合并唤醒、safe retry、control_intent 优先；全部协作者注入 fake |
 | T6 / 生命周期 | plugins/teamwork/server/{lifecycle,capabilities,protocol,plugin-guard,plugin-commands}.ts、plugin.json 及测试 | D1、F1 | 无 | active/draining/disabled、admin 校验、拒绝未收尾 disable；fake 级 L；仅实现 PluginGuard，不修改 routes/plugins.ts；注册由装配层完成 |
-| U1 / Host | web/src/plugins/{types,registry}.ts；web/src/lib/{host,plugin-loader,plugin-lazy-registry}.ts、session-view/**；web/src/hooks/useFleetApps.ts；control-plane/src/routes/plugins.ts、services/db/plugins.ts；对应测试 | F0 | 无 | fleet app 无 MCP 也能发现；SDK SessionView 独立渲染；guard 扩展点拒绝时不写 DB。保留旧入口至 X |
+| U1 / Host | web/src/plugins/{types,registry}.ts；web/src/lib/{host,plugin-loader,plugin-lazy-registry}.ts、session-view/**；web/src/hooks/useFleetApps.ts；control-plane/src/routes/plugins.ts、services/db/plugins.ts；新增 control-plane/src/services/plugin-guard-registry.ts 及同名测试；对应测试 | F0 | 无 | fleet app 无 MCP 也能发现；SDK SessionView 独立渲染；guard 扩展点拒绝时不写 DB。保留旧入口至 X |
 | U2 / Plugin看板 | plugins/teamwork/web/{board/**,api.ts,query.ts} 及测试 | U1、F1 | 无 | 实现冻结 TeamworkClient；mock 七列/优先级编辑与筛选总计/分页/命令拖拽/409/键盘，领域 client 无 Web 私有导入 |
 | U3 / Plugin详情 | plugins/teamwork/web/{detail/**,sse.ts,capabilities.ts} 及测试 | U1、F1 | 无 | 注入 FakeTeamworkClient，mock 深链、六页签、Session 按需订阅、原生问题、断线恢复；不直接引用 U2 的 api.ts/query.ts |
-| I1a / 领域装配 | plugins/teamwork/server/index.ts、worker/register.ts；control-plane/e2e/teamwork/app.ts | T1、T2、T3、T4、T5、T6、F1 | 无 | registerTeamwork(deps) 组装真实领域、PG、队列及 FakeExecution/FakeAfs/FakePluginGuardRegistry/FakeMcpScopeRegistry；不依赖 P2/U1 或真实 runtime |
-| I1b / 执行接线 | 新建 control-plane/src/teamwork-assembly.ts；control-plane/e2e/teamwork/real-app.ts、execution/** | I1a、Q1、P2、U1 | 无 | G2-E：向同一个 registerTeamwork 注入真实 ExecutionPort、scope/guard registry；真实本地 runtime 完成单协调员执行和原问题回答；AFS fake 范围显式记录，真实 AFS 在 G4；仅装配，不在 Core 增加 Task 业务 |
+| I1a / 领域装配 | plugins/teamwork/server/index.ts、worker/register.ts；control-plane/test/teamwork/app.ts | T1、T2、T3、T4、T5、T6、F1 | 无 | registerTeamwork(deps) 组装真实领域、PG、队列及 FakeExecution/FakeAfs/FakePluginGuardRegistry/FakeMcpScopeRegistry；不依赖 P2/U1 或真实 runtime |
+| I1b / 执行接线 | 新建 control-plane/src/teamwork-assembly.ts；control-plane/test/teamwork/real-app.ts、execution/** | I1a、Q1、P2、U1 | 无 | G2-E：向同一个 registerTeamwork 注入真实 ExecutionPort、scope/guard registry；真实本地 runtime 完成单协调员执行和原问题回答；AFS fake 范围显式记录，真实 AFS 在 G4；仅装配，不在 Core 增加 Task 业务 |
 | I1c / 前端装配 | plugins/teamwork/web/{index.ts,build.mjs} | I1a、U1、U2、U3 | 无 | 接通 board/detail/SSE 与真实测试 API；IIFE 可上传加载；不修改 server/index 或 CP 装配文件 |
-| Q1 / 集成QA | control-plane/e2e/teamwork/{domain,property}/** | I1a | 无 | G2-D：真实 PG+FakeExecution/FakeAfs，D 全套与属性种子；普通 AgentCall 回归无退化 |
-| Q2 / UI-QA | web/e2e/teamwork/**、control-plane/e2e/teamwork/ui/** | Q1、I1c | 无 | G3：U 全套，真实测试 bundle+API，关闭浏览器后推进 |
+| Q1 / 集成QA | control-plane/test/teamwork/{domain,property}/** | I1a | 无 | G2-D：真实 PG+FakeExecution/FakeAfs，D 全套与属性种子；普通 AgentCall 回归由 P2/G1 承担 |
+| Q2 / UI-QA | web/e2e/teamwork/**、control-plane/test/teamwork/ui/** | Q1、I1c | 无 | G3：U 全套，真实测试 bundle+API，关闭浏览器后推进 |
 | X / INT切换 | CP/scheduler 启动入口、生产装配、旧 Teamwork 删除清单、control-plane/migrations/151_teamwork_cutover.sql、运维文档；精确文件由 F0 冻结 | Q2、I1b | Q3 的 G4 报告（候选分支验证） | 先创建候选 PR，再预发；G4 通过才合并。所有旧 API/UI 路径移除，不保留旁路 |
 | Q3 / 发布QA | control-plane/e2e/teamwork/lifecycle/**、docs/teamwork-next/reports/** | I1b（可先写前置测试）；切换段需 X 候选已就绪 | 无 | G4：真实 runtime/AFS、L、迁移数据处置与回滚；可按段提交测试，不要求先合并 X |
 | M1 / 成员数据工具 | server/db/work-items.ts、contracts 已冻结的成员实现、server/tools-members.ts；control-plane/migrations/152_teamwork_members.sql（仅确需新增约束时） | X 已合并 | 无 | 环与跨 task 拒绝；plan_items/accept_item/rework_item 权限与 run_ref；不改冻结 schema |
 | M2 / 成员编排资源 | server/reconcile/members.ts、server/resources/member.ts 及测试 | M1 | 无 | 成员 slot/依赖/同 Workspace 排队/失败阻塞/汇总唤醒，测试用 fake |
 | M3 / 成员UI | web/detail/work-items/** 及测试 | X 已合并、F1 | 无 | 成员状态/依赖/结果及返工在 mock 下可操作；不修改外层装配 |
-| I2 / 成员集成 | server/index.ts、web/index.ts、成员测试装配、e2e/teamwork/members/** | M2、M3 | 无 | G5：M 全套及 PT 扩展；真实同 Workspace 并发不死锁，owner 最终验收后才 done |
+| I2 / 成员集成 | server/index.ts、web/index.ts、成员测试装配、control-plane/test/teamwork/members/**；部署场景仅 control-plane/e2e/teamwork/members/** | M2、M3 | 无 | G5：M 全套及 PT 扩展；真实同 Workspace 并发不死锁，owner 最终验收后才 done |
 
 P2 的热点路径集中给一名 owner；不要同时再派“AgentCall 优化”修改相同文件。U1 与现有 UI SDK 功能改造也必须排他。I1a/I1b/I1c 的允许路径互不重叠；X 在三者后接管装配文件，I2 在 X 后接管。路径标记规则：目标目录整体新建；现有文件修改；Preview 删除仅由 X 执行。F0 的逐文件清单必须标 NEW/MODIFY/DELETE；不存在的 scope-registry 不得描述为现有能力。
 
@@ -55,7 +55,7 @@ F0 必须冻结 WorkItem 全部接口，不使用空接口留给 M1 猜测。阶
 
 ## 3. 开工波次与门禁
 
-当前调度上限为 1。只推进已获准的 F0；后续逐个确认上一个包完成、依赖提交已合入后再派发，不自动恢复并发。优先序为 F0 → F1 → F2 → R0 → P1 → R1 → R2 → R3 → P2 → D1 → T1～T6 → I1a → Q1 → U1 → I1b → U2 → U3 → I1c → Q2 → X/Q3 → M1 → M2 → M3 → I2。X/Q3 按下面候选流程执行，不能等待 X 已合并才验收。
+当前调度上限为 1。只推进已获准的 F0；后续逐个确认上一个包完成、依赖提交已合入后再派发，不自动恢复并发。优先序为 F0 → F1 → F2 → R0 → D1 → T1～T6 → I1a → Q1 → P1 → R1 → R2 → R3 → P2 → U1 → I1b → U2 → U3 → I1c → Q2 → X/Q3 → M1 → M2 → M3 → I2。X/Q3 按下面候选流程执行，不能等待 X 已合并才验收。
 
 以下是用户恢复并发后可采用的波次；每个包仍以 §2 依赖为准：
 
@@ -84,7 +84,7 @@ G0 前解决跨包 import、镜像打包、Tx 队列 adapter、完整 Row 类型
 
 ~~~text
 你负责 WP <ID>。当前状态 planned，基线 <commit>，目标集成分支 <branch>。
-方案版本 3.1-draft；记录 plan_commit、contract_commit。
+方案版本 3.2.1-draft；记录 plan_commit、contract_commit。
 必读：README、02-contracts、03-parallel-plan、06-plan-handoff、F0 精确路径清单。
 旧提示词与新版方案冲突时，以新版方案为准；保留正确已有实现，列出差异，不整包重做。
 开工前核对：<已合入依赖与 SHA>；未满足则报告，不补写别人的模块。
@@ -108,7 +108,7 @@ done 仅表示本 WP 的代码验收完成；上线状态单列。产品演示�
 
 | 目录 | 检查入口 |
 |---|---|
-| control-plane | npm test；npm run build；本地 TypeScript --noEmit；集成测试 npm run test:e2e |
+| control-plane | npm test；npm run build；本地 TypeScript --noEmit；本地 PG 集成 npm run test:teamwork（需要 TEST_DATABASE_URL）；部署集成 npm run test:e2e |
 | web | npm test；npm run build（含 tsc -b）；涉及文案时 npm run i18n:check-keys |
 | scheduler | npm test；npm run build |
 | internal/ui-sdk | npm run build；npm run test:host（仅 SDK/Host 接口受影响时） |

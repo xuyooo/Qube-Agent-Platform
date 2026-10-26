@@ -1,6 +1,6 @@
 # 实施契约与验收边界
 
-状态：3.1-draft 的设计契约。F0 将本文落实为可编译类型与运行时 schema 后冻结；以下路径为待创建目标，不代表已有实现。
+状态：3.2.1-draft 的设计契约。F0 将本文落实为可编译类型与运行时 schema 后冻结；以下路径为待创建目标，不代表已有实现。
 
 ## 1. 所有权与依赖方向
 
@@ -149,6 +149,7 @@ F0 在新增 internal/types/plugin-extensions.ts 冻结最小通用接口，不�
 McpScopeRegistry 注册 scope resolver/tool factory，以经认证的 Session 上下文解析工具，不向 Core 暴露领域表。P2 新建 control-plane/src/mcp/scope-registry.ts 实现通用注册，并修改 server.ts 的硬编码入口；移除旧 Preview 生产注册在 X 完成。注册名重复应失败，不静默覆盖。F1 提供两个 registry fake，I1a 使用它们，避免隐性依赖 U1/P2。
 
 I1a 维护唯一 registerTeamwork(deps)；I1b 在 control-plane/src/teamwork-assembly.ts 注入真实平台依赖并由 real-app.ts 验证，X 复用该装配接入生产。I1c 仅负责前端接线，三者不共同写一个入口。G2-D 使用真实 PG/队列与 FakeExecution/FakeAfs；G2-E 使用真实 Core/runtime 和 scope/guard 实现；G3 可用 G2-D 的测试 API 验证 UI。发布前仍须完整 G2 与 G4 的真实 AFS 验收。
+
 ## 10. F0 编译契约定位（2026-10-26）
 
 可编译事实以 `internal/types/managed-{execution,session}.ts`、`plugins/teamwork/contracts/index.ts` 和 `plugins/teamwork/server/ports.ts` 为准。公共 types 通过独立子路径导出，避免普通 Core 消费者意外加载新契约。所有 wire schema 使用 Zod 4，可通过 `z.toJSONSchema` 导出。
@@ -164,3 +165,31 @@ I1a 维护唯一 registerTeamwork(deps)；I1b 在 control-plane/src/teamwork-ass
 - Plugin 测试发现 `test/**/*.test.ts`，CP 测试发现 `test/managed-runtime/**/*.test.ts`；F1/F2 新目录无需改动冻结测试配置。
 
 本节冻结 HTTP 形状，不替代 F2 的并发、故障、412 副作用前置及定向 interrupt 隔离测试。F0 测试中的四个 Runtime 名称仅验证共用协议 schema，不声称运行过四种 Runtime。
+
+## 11. 本地真实 PostgreSQL 测试（3.2）
+
+现有 control-plane/e2e 是已部署控制面的 HTTP 黑盒测试，沿用其 globalSetup，不放本地数据库或应用装配。现有 PGlite AgentCall 测试可保留，但其结果不能证明多连接 claim/行锁与 pg-boss 同事务入队。
+
+F0 新建 control-plane/vitest.teamwork.config.ts，独立发现 test/teamwork/**/*.test.ts，新增 npm run test:teamwork；不复用 e2e/global-setup.ts，不加入默认 npm test，也不通过 passWithNoTests 声称通过。该命令是待实现入口，F0 须实际验证。
+
+唯一连接输入为 TEST_DATABASE_URL，指向可销毁的专用测试 PostgreSQL；可由已有本地服务、用户提供的容器或 CI 服务供应，不要求安装 Docker、不新增 testcontainers、不自动启动服务。缺失配置、不可达或版本不满足已安装 pg-boss 要求时明确失败，不能 fallback 到 PGlite 或跳过记绿。凭据不写日志/文档。测试目标不得从生产 DATABASE_URL 推导。
+
+F0 在 test/teamwork/{setup.ts,db-harness.ts,harness.test.ts,README.md} 固定启动、清理与失败证据。使用每次运行独立的测试 database（以专用连接建立，需建库权限）；所有 pool 与 pg-boss 明确连接该库。退出只清理此次创建且记录了身份的库，不能清空输入 URL 所指数据库；并行运行不共享状态。运行 migrations/ 的实际有序 SQL，明确基线依赖，不手抄领域 schema；D1 加入 150 后沿同一路径应用。测试库 PostgreSQL 版本在报告中记录并满足生产支持范围。
+
+必须使用至少两个独立 PoolClient，以屏障同步制造竞争，验证 claim 唯一性、锁等待/释放和事务回滚；不能靠固定 sleep 或单连接 Promise.all 假装并发。真实 pg-boss 使用同一个事务 client 的 adapter 入队：回滚后另一连接不可见任务，提交后可见且可领取。F0 先完成通用队列/事务基础 smoke，D1/Q1 再验证具体领域事务与故障窗口。
+
+I1a/app、I1b/real-app 与 execution、Q1/domain/property、Q2 的本地 API 支撑、I2 本地成员集成都位于 control-plane/test/teamwork。I1b 真实 runtime 场景仍须提供独立 runtime 环境，不能因移动目录就视为已具备环境。Q2 浏览器测试留 web/e2e/teamwork，API 服务由上述 harness 提供。Q3 和 I2 的真实部署场景留 control-plane/e2e/teamwork，仅通过现有部署配置运行，不直接连接数据库。
+
+U1 的真实 PluginGuardRegistry 位于 control-plane/src/services/plugin-guard-registry.ts，及同名 .test.ts。路由与 I1b 装配必须注入同一个 registry 实例，禁止各自 new 后导致注册不可见。此文件不包含 Task 领域检查。
+
+插件 @types/pg 对齐现有 CP/scheduler 的 8.20.0，不升级另外两个包；F0 更新插件声明/锁文件，重新验证 Tx 编译及三端消费。它是依赖一致性修正，尚未发现实际类型错误。
+
+## 12. 迁移执行隔离（3.2.1）
+
+F0 选择抽取共用迁移执行器，不维护 harness 专用的第二套执行逻辑。新建 control-plane/src/services/db/migrations.ts，导出 runMigrations(client, dir, options)，client 是注入的 PoolClient 最小 query 接口，dir 是绝对目录，options 显式携带可选 credentialEncryptionKey。模块不得创建 Pool、读取 DATABASE_URL/process.cwd()/环境变量，不得 import pool.ts 或其他创建全局连接的模块。
+
+F0 修改 pool.ts 的 initDb：保留生产连接配置与调用入口，由生产包装层取得并最终释放 client，传入现有 migrations 目录和环境选项。迁移执行器保持文件排序、schema_migrations 记录、逐 SQL 事务、凭据事务变量、RESET search_path、失败回滚与错误传播。不在本轮改变 SQL 或增加兼容路径。新增同名 migrations.test.ts 验证提取边界；真实迁移由 harness smoke 验证。
+
+harness 只 import migrations.ts，并传入本次临时数据库的 client 及由模块位置解析出的绝对 migrations 目录；禁止直接或间接 import pool.ts，不能通过修改 process.env.DATABASE_URL 再动态 import 绕过约束。插件领域仓库只能使用注入的 pool/Tx，不 import CP 全局 pool、不自行 new Pool、不读取连接环境变量。F0 导入边界检查覆盖以上禁区。
+
+test/teamwork/README.md 必须说明 TEST_DATABASE_URL、PostgreSQL 版本、临时库创建/销毁策略、账号权限与失败诊断。账号除 CREATEDB 及自己创建库的清理权限外，还须能在该库执行 CREATE EXTENSION pgcrypto（001_init.sql 使用）；环境需提供扩展。执行实际 migrations 验证权限，权限缺失明确失败，不跳过 SQL、不自动提权。harness smoke 还须证明只连接临时库、迁移重复运行不重复应用、失败回滚、多连接竞争及 pg-boss 同事务提交/回滚。以上是 F0 待实施及验收要求，本次文档修订不表示已经通过。

@@ -34,19 +34,19 @@ F0 只保留编号，不添加会自动执行的空迁移。INT 合入各迁移�
 | T4 | plugins/teamwork/server/{context,templates,tools,scope-resolver}.ts；plugins/teamwork/templates/** |
 | T5 | plugins/teamwork/server/reconcile/**（members.ts 留给 M2）；plugins/teamwork/worker/{reconcile,sweep}.ts；plugins/teamwork/server/internal-routes.ts |
 | T6 | plugins/teamwork/server/{lifecycle,capabilities,protocol,plugin-guard,plugin-commands}.ts；plugins/teamwork/plugin.json |
-| U1 | web/src/plugins/{types,registry}.ts；web/src/lib/{host,plugin-loader,plugin-lazy-registry}.ts；web/src/lib/session-view/**；web/src/hooks/useFleetApps.ts；control-plane/src/routes/plugins.ts；control-plane/src/services/db/plugins.ts |
+| U1 | web/src/plugins/{types,registry}.ts；web/src/lib/{host,plugin-loader,plugin-lazy-registry}.ts；web/src/lib/session-view/**；web/src/hooks/useFleetApps.ts；control-plane/src/routes/plugins.ts；control-plane/src/services/db/plugins.ts；control-plane/src/services/plugin-guard-registry.ts 及同名测试（NEW） |
 | U2 | plugins/teamwork/web/board/**；plugins/teamwork/web/{api,query}.ts |
 | U3 | plugins/teamwork/web/detail/**（work-items/** 留给 M3）；plugins/teamwork/web/{sse,capabilities}.ts |
-| I1a | plugins/teamwork/server/index.ts、plugins/teamwork/worker/register.ts（MODIFY F0 空入口）；control-plane/e2e/teamwork/app.ts（NEW） |
-| I1b | control-plane/src/teamwork-assembly.ts、control-plane/e2e/teamwork/real-app.ts、control-plane/e2e/teamwork/execution/**（NEW） |
+| I1a | plugins/teamwork/server/index.ts、plugins/teamwork/worker/register.ts（MODIFY F0 空入口）；control-plane/test/teamwork/app.ts（NEW） |
+| I1b | control-plane/src/teamwork-assembly.ts、control-plane/test/teamwork/real-app.ts、control-plane/test/teamwork/execution/**（NEW） |
 | I1c | plugins/teamwork/web/index.ts（MODIFY F0 空入口）、plugins/teamwork/web/build.mjs（NEW） |
-| Q1 | control-plane/e2e/teamwork/{domain,property}/** |
-| Q2 | web/e2e/teamwork/**；control-plane/e2e/teamwork/ui/** |
+| Q1 | control-plane/test/teamwork/{domain,property}/** |
+| Q2 | web/e2e/teamwork/**；control-plane/test/teamwork/ui/** |
 | Q3 | control-plane/e2e/teamwork/lifecycle/**；docs/teamwork-next/reports/** |
 | M1 | plugins/teamwork/server/db/work-items.ts（D1→M1）；plugins/teamwork/server/tools-members.ts；152_teamwork_members.sql |
 | M2 | plugins/teamwork/server/reconcile/members.ts；plugins/teamwork/server/resources/member.ts |
 | M3 | plugins/teamwork/web/detail/work-items/** |
-| I2 | plugins/teamwork/server/index.ts、plugins/teamwork/web/index.ts（I1a/I1c→X→I2）；control-plane/e2e/teamwork/members/** |
+| I2 | plugins/teamwork/server/index.ts、plugins/teamwork/web/index.ts（I1a/I1c→X→I2）；control-plane/test/teamwork/members/** |
 
 ### P2 入口集中锁
 
@@ -74,7 +74,7 @@ F0 只保留编号，不添加会自动执行的空迁移。INT 合入各迁移�
 - web/src/components/workspace/{WorkspaceFilesPanel,WorkspaceChatPanel}.tsx；web/src/components/workspace/transfer/TransferPlanView.tsx
 - web/src/stores/AgentSessionContext.tsx；web/src/lib/{session-source.ts,api/client.ts}；web/src/hooks/useFleetApps.ts（U1→X）
 - web/src/locales/{zh-CN,en-US}.json
-- plugins/teamwork/server/index.ts、worker/register.ts、web/index.ts（I1→X）
+- plugins/teamwork/server/index.ts、worker/register.ts、web/index.ts（I1a/I1c→X）
 - control-plane/migrations/151_teamwork_cutover.sql；docs/teamwork-next/cutover.md
 
 此清单覆盖基线中搜索到的 Preview 生产引用。X 验收仍须全仓搜索旧路由/状态推导残留，新增命中先更新所有权记录。不能提前删普通聊天功能；不能保留 Preview 写入旁路。
@@ -109,3 +109,13 @@ R1/R2 开工依赖增加 R0；T3 改为 D1/F1/R0。I1a→Q1 完成 G2-D；I1b �
 镜像目录：CP backend 的 /app 对应 control-plane，插件 /plugins/teamwork、公共类型 /internal/types；CP frontend /app/web、插件 /app/plugins/teamwork；scheduler /app/scheduler、插件 /app/plugins/teamwork。builder 安装插件锁定依赖；最终镜像只保留 bundle，外部 zod 由各消费包生产依赖提供，Dockerfile 在最终阶段运行 schema 加载 smoke。Web 使用 Host 的 React/SDK；插件当前仅引用 React 类型、不安装第二份 React，I1c 的 IIFE 必须将 Host React/SDK 外置，沿用 Web dedupe。
 
 Docker 不可用时镜像构建与最终镜像 smoke 必须保持待验收，不能以本地 smoke 或类型检查标绿。
+
+## 3.2 修订归属（2026-10-26）
+
+本文件合并自 F0 已提交的 a3a7ae1 文档，以上日期/基线是历史事实；现行依赖以 03 为准。F0 新增 control-plane/vitest.teamwork.config.ts、test/teamwork/setup.ts、test/teamwork/db-harness.ts、test/teamwork/harness.test.ts、test/teamwork/README.md，修改 control-plane/package.json 添加 test:teamwork。F0 仅交付隔离库/多连接/队列回滚基础设施 smoke，不实现 Q1 业务验收。INT 此后维护公共配置；I1a/I1b/Q1/Q2/I2 不重写 harness。U1 新建 services/plugin-guard-registry.ts，Host 路由与 I1b 必须消费同一注入实例。Q3 及 I2 真实部署用例仍在 e2e/teamwork 下；本地装配放 test/teamwork。
+
+插件 @types/pg 固定为 8.20.0，由 F0 更新插件 package.json/lockfile 并重跑 Tx 与消费者检查；此处是待实施要求，不表示已经更新依赖。05 保留原 3.1 验收记录，新检查需追加新证据，不覆盖历史测试结果。
+
+## 3.2.1 迁移边界补充
+
+F0 新增（NEW）control-plane/src/services/db/migrations.ts、migrations.test.ts；修改（MODIFY）control-plane/src/services/db/pool.ts，按 02 §12 提取无全局连接副作用的 runMigrations，生产 initDb 保留入口与迁移语义。test/teamwork/README.md 需列 CREATEDB 与 CREATE EXTENSION pgcrypto 等实际权限。03 的 F0 完成标准包含真实 PG harness smoke；只添加命令不能算通过。
