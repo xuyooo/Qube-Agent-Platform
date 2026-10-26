@@ -9,7 +9,8 @@
     "start": "node dist/index.js",
     "lint": "biome check .",
     "lint:fix": "biome check --write .",
-    "test": "vitest run"
+    "test": "vitest run",
+    "check:teamwork": "node ../plugins/teamwork/scripts/check-consumers.mjs scheduler"
   },
   "dependencies": {
     "pg": "^8.13.0",

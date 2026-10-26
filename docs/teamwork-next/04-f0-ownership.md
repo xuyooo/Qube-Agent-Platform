@@ -85,3 +85,4 @@ F0 只保留编号，不添加会自动执行的空迁移。INT 合入各迁移�
 5. API body 使用 snake_case，快照元数据沿方案采用 serverTime/snapshotVersion；Event ID 使用十进制字符串避免 JS bigint 精度损失。
 6. 原方案 README 的“本次只交付方案”与 03 的“尚未启动”保留为来源快照；本次实施进度以 05-f0-report.md 为准。README 中“G0 预留编号”明确由 F0 完成，G0 还需要 F1/F2。
 7. F0 只交付类型/schema/检查，没有可调用的假业务入口。目录占位不构成 F1 或其它 WP 实现。
+8. F0 另拥有 control-plane/vitest.config.ts 的 managed-runtime 测试发现配置；其它 CP 测试行为不变。该配置随后仅由 INT 处理公共变更。

@@ -118,3 +118,19 @@ UI 共享 API mock 由 F1 按 schema 生成，覆盖七状态、分页、409、�
 - L：有在途/unknown/in_review 时不能 disable/uninstall；旧入口删除；真实环境切换与回滚。
 
 属性测试覆盖 dispatch/interrupt/resolve、reconcile 与命令并发，每个场景至少 500 个可复现种子，失败保留事件序列。代码对照验收与模拟故障仅证明其覆盖范围，不能标记真实运行验收已通过。
+
+## 9. F0 编译契约定位（2026-10-26）
+
+可编译事实以 `internal/types/managed-{execution,session}.ts`、`plugins/teamwork/contracts/index.ts` 和 `plugins/teamwork/server/ports.ts` 为准。公共 types 通过独立子路径导出，避免普通 Core 消费者意外加载新契约。所有 wire schema 使用 Zod 4，可通过 `z.toJSONSchema` 导出。
+
+- FakeExecution 实现 ExecutionPort；FakeRuntime HTTP 实现 ManagedRuntimePort；FakeAfs 实现 AfsPort；FakeClock 实现 Clock；FakeQueue 实现 QueuePort；InMemoryRepos 实现 Repos。
+- 脚本化协作者 fake 实现 StateMachine、Reconciler、RunLifecycle、ContextBuilder、ResourceManager、LifecycleGuard；Web fake 实现 TeamworkClient。仅 F1 创建 fake，不在各 WP 复制。
+- Runtime 路由由 MANAGED_RUNTIME_ROUTES 固定。GET lookup 的 key 是 URL 路径参数，expected_runtime_instance_id 是 query 参数；POST fence/interrupt body 分别使用 RuntimeTarget/RuntimeInterruptInput，body.dispatch_key 必须与路径 key 相同，否则 400。先注册 /executions/capabilities，再注册动态 key 路由。
+- /chat 的 managed 请求使用 RuntimeDispatchInput，成功受理或同 key 重放返回 RuntimeExecutionFact（200）；GET lookup 返回 RuntimeLookupOutcome，found 为 200，not_found 为 404 且 authoritative=false；fence 返回 RuntimeFenceOutcome（200），interrupt 返回 RuntimeInterruptOutcome（200）。实例冲突统一 412 + ManagedExecutionError；其它错误按该 schema 的 status 返回。鉴权由既有 Runtime 服务认证机制处理，caller/owner 只接受 Core 注入的可信身份。
+- ManagedRuntimePort 是逻辑 HTTP 适配接口，不要求 Runtime 反向调用 Core，也不将 Web 的身份字段直接传入 Runtime。
+- ReconcileJob.owner_id 必须取自持久化 Task，补扫返回 task/owner 二元组；不能让 worker 绕过 owner 过滤。Resource.version 与 op_id 一起用于条件更新，租约续期也必须校验操作身份。
+- `coordinator_id` 与 `assignee_id` 表示 Workspace ID；展示名称由 Host 查询。持久事件和历史 Run 保存旧提交，WorkItem.submission 仅为当前提交投影。
+- Clock 只提供 now()，补扫/重试由持久队列的 not_before 调度，不另加进程内计时器。QueuePort.enqueue 必须使用 tx.db；编译样例位于 test/foundation/tx-compile.ts，不能把该样例当作真实 PG 原子性验收。
+- Plugin 测试发现 `test/**/*.test.ts`，CP 测试发现 `test/managed-runtime/**/*.test.ts`；F1/F2 新目录无需改动冻结测试配置。
+
+本节冻结 HTTP 形状，不替代 F2 的并发、故障、412 副作用前置及定向 interrupt 隔离测试。F0 测试中的四个 Runtime 名称仅验证共用协议 schema，不声称运行过四种 Runtime。

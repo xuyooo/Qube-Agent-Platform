@@ -5,6 +5,10 @@ import { defineConfig } from 'vitest/config'
 // reach out to a cluster by accident.
 export default defineConfig({
   test: {
-    include: ['src/**/*.test.ts', '../internal/sse-consumer/src/read-sse.test.ts'],
+    include: [
+      'src/**/*.test.ts',
+      'test/managed-runtime/**/*.test.ts',
+      '../internal/sse-consumer/src/read-sse.test.ts',
+    ],
   },
 })

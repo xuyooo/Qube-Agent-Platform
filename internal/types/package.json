@@ -4,7 +4,9 @@
   "private": true,
   "type": "module",
   "exports": {
-    ".": "./index.ts"
+    ".": "./index.ts",
+    "./managed-execution": "./managed-execution.ts",
+    "./managed-session": "./managed-session.ts"
   },
   "dependencies": {
     "zod": "^4.3.6"
