@@ -10,6 +10,7 @@
 - [F0 精确路径与归属](04-f0-ownership.md)
 - [F0 已提交的 3.1 验收记录](05-f0-report.md)
 - [版本修订与已有 task 接手规则](06-plan-handoff.md)
+- [串行 coding 派发与 Claude 验证](07-serial-coding-tasks.md)
 
 ## 1. 决策与范围
 

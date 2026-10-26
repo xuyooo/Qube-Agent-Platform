@@ -1,0 +1,77 @@
+# 3.2.1 串行 coding 派发与 Claude 验证交接
+
+本文件落实用户最新分工，不改变 3.2.1 的契约、路径及验收门禁。方案基准提交为 349a0aa5e6eda9d3cb8285dbe3ac13623d52526a；本清单随后的提交也是接手必读材料。当前只有 F0 可执行，其他卡片均为待派发指令，不代表消息已经发送。
+
+## 调度与分工
+
+- 同一时间只运行一个工作包，不生成子 Agent，不并发派发。遇 5h 限额保留现场并结束，不自动重试循环或唤醒下一项。
+- Codex 完成 coding 与必要的定向自检；Claude 负责独立 review、环境门禁、F1/F2 和 Q1/Q2/Q3。F1/F2 含测试基础设施代码，由 Claude 一并交付，不能省略这些依赖。
+- coding 交付后状态为 in_review；Claude 对确切 head SHA 出具证据，INT 确认所有完成标准满足并合入后标 done。未经验证、仅已合入的候选不能解锁下游。
+- 不自动启动 Claude。用户在 Claude 完成后提供提交/报告；没有外部验收结果时等待，不启动下一项。源码变更后需核对验收证据是否仍适用。
+- 顺序：F0 coding → Claude 验收 F0 → Claude F1 → Claude F2 → R0 → D1 → T1 → T2 → T3 → T4 → T5 → T6 → I1a → Claude Q1 → P1 → R1 → R2 → R3 → P2 → U1 → I1b → U2 → U3 → I1c → Claude Q2 → X 候选 → Claude Q3 → X 合入 → M1 → M2 → M3 → I2。每个 coding 包完成后先进行 Claude 验收，再进入下一项；发布仍需另行授权。
+- R0 及未创建的包在轮到时才建立 task；本次不提前创建。原 F1/F2 Codex task 保持停用，不重复实施 Claude 的工作。
+
+## 每个 coding task 的统一新指令
+
+按本工作包继续实际编码，旧提示词与本方案冲突时以本清单和 3.2.1 为准。先读取 README、02-contracts、03-parallel-plan、04-f0-ownership、06-plan-handoff 和本文件。只在自己的 worktree 工作，保留正确既有实现。不要从 C:/workspace/agent-platform 复制文档，该 checkout 已删除临时副本。
+
+开工前记录 plan_commit、contract_commit、base/head、每项依赖已合入的 SHA、done 状态和验收报告。除本次 F0 收尾外，缺少任一项则报告并停止，不实现别人的依赖。先检查工作区改动再对齐本地集成分支，不 reset/覆盖已有工作。修改范围以 03/04 的精确归属为限；公共契约变化先记录影响并同步 schema/ports/fake/消费者，不私自扩张。
+
+实现完整本包代码，补必要测试并执行类型检查、定向单测及 lint；不重复全套外部验收。无真实 PG/runtime/Docker 环境时明确列未验证，不能以 fake 代替。提交仅本包文件到自己的本地分支，不 push、不合并 main、不部署、不唤醒其它 task，不启动并发子 Agent。尊重用户不启动 sandbox/管理员校验的要求，遇权限限制如实报告，不绕过平台审批。
+
+交付包含：准确 base/head SHA、文件清单、实现与约束、实际检查结果、未验证项、Claude 可执行的命令及环境条件、建议验收范围。状态为 in_review，不自行宣告跨包门禁通过。
+
+## 已有 task 的替换卡片
+
+### F0：契约与构建收尾（本次唯一派发）
+
+Task：01a17161-a3a4-7f73-bcb3-a3666d3a4dc0；worktree：3d29；分支 codex/teamwork-f0。
+
+保留已交付契约。按 02 §11/§12、04 的归属完成：
+
+1. 抽取无全局连接副作用的 services/db/migrations.ts 及定向测试；pool.ts 的 initDb 仅作生产包装，保持全部迁移语义。harness 不 import pool.ts，不通过环境变量重绑定绕过。
+2. 新建 vitest.teamwork.config.ts、test/teamwork/{setup.ts,db-harness.ts,harness.test.ts,README.md}，package.json 添加 test:teamwork。使用 TEST_DATABASE_URL 创建本次独立临时库，只清理本次对象；README 写明 CREATEDB/pgcrypto 权限。实现多连接与 pg-boss 同事务 smoke，不使用 PGlite 替代。
+3. 插件 @types/pg 固定 8.20.0，更新插件锁文件，复核 Tx 编译及消费检查。补齐注入 pool 与导入边界检查。
+4. 保留镜像/完整 Web 构建门禁，将缺环境的真实 PG、Docker、完整 Web 验收交给 Claude；提供准确复现命令。不得因为外包验收删除 smoke 或降低标准。
+5. 05 历史报告不改写，新增 docs/teamwork-next/reports/F0-coding-handoff.md（本次明确授权），记录新 head 对应变更、真实自检和待验证项目。不得实现 F1 fake 或启动后续 task。
+
+### F1/F2：交给 Claude，不重新派发 Codex
+
+F1 task：01a173aa-76e2-7c60-89be-ee534107be4a。
+F2 task：01a173ab-2c57-78e0-9783-c198566a57d6。
+
+Claude 按 03/04 原工作包交付共享 fake/contract suite 和 runtime runner，包括两个 registry fake。F1 等 F0 done，F2 顺序在 F1 后；报告与代码提交都纳入集成分支。原 task 不发更新消息以免启动，既有成果需先检查再决定复用。
+
+### D1：领域数据与事务仓库（F0/F1/R0 阶段之后）
+
+Task：01a173ad-3a43-7d03-a9d3-41b076fce379；worktree：09aa。
+
+按 03/04 实现 plugins/teamwork/server/db/** 和 control-plane/migrations/150_teamwork_domain.sql，含 WorkItem 基础 CRUD、partial unique、版本冲突、同事务事件和队列。仅消费注入 pool/Tx；接入 F0 真 PG harness，与 F1 fake 共用 repo contract。不要修改迁移加载器或创建第二份 fake。全量并发/事务证据交 Claude，必要定向测试随代码交付。
+
+### P1：Managed Execution 核心（Q1 验收后）
+
+Task：01a173ab-2d20-7c32-9ae7-57b12ddf81a2；worktree：516b。
+
+按冻结契约实现 services/execution/** 和 149_managed_executions.sql：执行身份、幂等受理、事实与单调投影、终态吸收、unknown/resolve、定向中断。消费已完成 F1/F2，不接生产入口；普通 AgentCall 不加 Task 字段。定向自检后交 Claude 验收，不越界实施 P2。
+
+### R1：Claude Runtime（P1 之后，依赖 R0/F2）
+
+Task：01a173ac-2b27-77d2-92d9-545e15ca767b；worktree：3d99。
+
+仅 agents/claude-code/**，按 R0 probe schema 和 F0 wire 契约实现 registry/lookup/fence/实例 412/按执行中断及必要认证 mount 观察。公共 probe schema 不归本包。保持执行 registry 与 bridge 生命周期分离，提供迟到 cancel/下一 turn 隔离的定向测试，完整 runtime suite 交 Claude。
+
+### R2：ACP Runtime（R1 交付验收后串行执行）
+
+Task：01a173ad-01d3-7b01-a094-7be9bde6c18b；worktree：a87b。
+
+仅 internal/acp-adapter/** 和 agents/{codex,goose}/**，消费 R0/F2。分别实现和验证 Codex/Goose 执行身份及中断隔离；bridge 回收不能丢事实。R1 排在前面只是当前串行调度，不增加接口依赖。不要提前修改 R3 的 DSH 路径。
+
+### U1：Plugin Host（P2 验收后）
+
+Task：01a173ae-82d3-72c2-b57c-7cd80f76ca81；worktree：a925。
+
+按 04 允许路径实现 fleet app、公共 SessionView、插件管理 guard。新增 control-plane/src/services/plugin-guard-registry.ts 及同名测试；路由和装配注入同一实例。guard 拒绝/异常不得写插件状态；Teamwork 业务检查属于 T6。保留 Preview 直到 X，不依赖 Web 私有 Store，不改 SDK 为领域服务。
+
+## Claude 验收交接模板
+
+请针对 WP <ID>、head <SHA>，按 3.2.1 的 02/03/04 验证，不使用旧分支或未合入依赖。记录环境、命令、结果、失败证据以及未覆盖范围。审阅提交中的 coding handoff，优先补待验收项。无法运行的门禁标待验证，不能判 done。测试基础设施 F1/F2 和 QA Q1/Q2/Q3 可按各自路径提交测试代码；产品修复反馈给原 coding owner，避免跨包写入冲突。提交报告后由用户/INT 确认，再派发下一个包。当前并发上限 1。
