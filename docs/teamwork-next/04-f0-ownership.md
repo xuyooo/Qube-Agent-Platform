@@ -23,7 +23,7 @@ F0 只保留编号，不添加会自动执行的空迁移。INT 合入各迁移�
 | F1 | plugins/teamwork/test/{fakes,contracts,mocks}/** |
 | F2 | control-plane/test/managed-runtime/** |
 | P1 | control-plane/src/services/execution/**；149_managed_executions.sql |
-| R0 | docs/teamwork-next/runtime-mount-probe.md；internal/types/mount-probe.ts 及 schema 测试（均 NEW） |
+| R0 | docs/teamwork-next/runtime-mount-probe.md、internal/types/mount-probe.ts、plugins/teamwork/test/foundation/mount-probe.test.ts、docs/teamwork-next/reports/R0-coding-handoff.md（NEW）；internal/types/package.json 仅新增 ./mount-probe 公共子路径导出（MODIFY）；本行由 INT 明确补充 |
 | R1 | agents/claude-code/**；开工依赖 F0/R0，不再拥有 probe schema |
 | R2 | internal/acp-adapter/**；agents/{codex,goose}/** |
 | R3 | internal/dsh-adapter/**；agents/dsh/** |
