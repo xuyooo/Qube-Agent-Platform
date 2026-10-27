@@ -28,7 +28,7 @@ F0 只保留编号，不添加会自动执行的空迁移。INT 合入各迁移�
 | R2 | internal/acp-adapter/**；agents/{codex,goose}/** |
 | R3 | internal/dsh-adapter/**；agents/dsh/** |
 | D1 | plugins/teamwork/server/db/**；150_teamwork_domain.sql |
-| T1 | plugins/teamwork/server/{state-machine,commands,routes,authz}.ts |
+| T1 | plugins/teamwork/server/{state-machine,commands,routes,authz}.ts；plugins/teamwork/test/commands/**（NEW，现有默认 Vitest 可发现）；docs/teamwork-next/reports/T1-coding-handoff.md |
 | T2 | plugins/teamwork/server/run-lifecycle/** |
 | T3 | plugins/teamwork/server/resources/**（member.ts 留给 M2） |
 | T4 | plugins/teamwork/server/{context,templates,tools,scope-resolver}.ts；plugins/teamwork/templates/** |

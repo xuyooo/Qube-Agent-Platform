@@ -30,7 +30,7 @@
 | R3 / DSH | internal/dsh-adapter/**、agents/dsh/** | R2 | F2 | DSH E suite、cancel/下一轮交错、必要 mount 观察通过 |
 | P2 / Core集成 | services/chat/{executeChat,dispatchChatTurn,session-turn,agent-call-delivery}.ts；lib/{sse,sse-aggregate,session-recovery}.ts；mcp/{server,tools}.ts（修改）、mcp/scope-registry.ts（新建）、mcp/tools/agent.ts（修改）；workspaces 启动/问题/停止入口（F0 列出精确文件）；services/db/sessions.ts；普通入口相关测试 | P1、R1、R2、R3、F1、F2 | 无 | 真实本地 runtime E+O；所有普通入口托管隔离；原 Chat/AgentCall 回归；scope registry 公共化。P2 完成前托管执行仅测试装配可用 |
 | D1 / 数据 | plugins/teamwork/server/db/**、control-plane/migrations/150_teamwork_domain.sql；共享 fake 若需修正由 F1 owner 另 PR | F0 | F1 | 真实 PG 与内存 repo 共用 contract suite；partial unique、版本冲突、事务 rollback |
-| T1 / 命令 | plugins/teamwork/server/{state-machine,commands,routes,authz}.ts 及测试 | D1、F1 | 无 | D 命令子集对 fake ports +真实 PG；start/pause/cancel/retry/resolve/accept；同事务入队 |
+| T1 / 命令 | plugins/teamwork/server/{state-machine,commands,routes,authz}.ts；test/commands/** 及交接报告 | D1、F1 | 无 | D 命令子集对 fake ports +真实 PG；start/pause/cancel/retry/resolve/accept；同事务入队 |
 | T2 / Run | plugins/teamwork/server/run-lifecycle/** 及测试 | D1、F1 | 无 | 单一投影、seq、终态吸收、人工 resolve 两步、outcome 幂等；不等待真实执行层 |
 | T3 / 资源 | plugins/teamwork/server/resources/** 及测试 | D1、F1、R0 | 无 | FakeAfs 挂起/迟到/uncertain/证据解除/只读/digest；真实 probe 接口只在 G4 环境验收 |
 | T4 / 上下文工具 | plugins/teamwork/server/{context,templates,tools,scope-resolver}.ts、templates/** 及测试 | D1、F1 | 无 | 冻结模板、run_ref 越权/迟到拒绝、普通 call_agent 不暴露；用 FakeMcp/ResourceManager |
@@ -118,3 +118,5 @@ done 仅表示本 WP 的代码验收完成；上线状态单列。产品演示�
 | runtime | F2 给出每种运行方式的启动与契约 runner 命令，记录测试实例、版本与参数 |
 
 F0 还要核对各包既有 lint 配置，对修改范围执行 Biome；不为通过本次检查做无关格式化或升级依赖。报告必须注明 base/head SHA、命令、通过/失败数量、fake/真实 PG/真实 runtime/真实 AFS 分类，保留失败种子和未覆盖项。
+
+D1 已交付独立数据库测试配置，默认插件 npm test 不发现 server/db 下用例。最终门禁须显式执行（目录 plugins/teamwork）：npm exec -- vitest run --config server/db/vitest.config.mts server/db/repos.pg.test.ts（需要 TEST_DATABASE_URL）；无需 PG 的 tx.test.ts/queue.test.ts 也用同一配置显式运行。用例发现成功不能算真实 PG 通过。T1 测试使用 test/commands/**，沿现有默认发现规则，不复制新 runner 或修改 F1 共享目录。
