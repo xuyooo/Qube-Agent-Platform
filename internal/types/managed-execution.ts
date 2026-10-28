@@ -23,9 +23,15 @@ export const ACTIVE_EXECUTION_STATUSES = [
   'unknown',
 ] as const
 export const TERMINAL_EXECUTION_STATUSES = ['succeeded', 'failed', 'interrupted'] as const
-export const ExecutionOwnerSchema = z.strictObject({ owner_ref: id, owner_id: id })
+export const ExecutionOwnerSchema = z.strictObject({
+  owner_ref: id,
+  owner_id: id,
+})
 export type ExecutionOwner = z.infer<typeof ExecutionOwnerSchema>
-export const ExecutionCallerSchema = z.strictObject({ actor_id: id, service_id: id })
+export const ExecutionCallerSchema = z.strictObject({
+  actor_id: id,
+  service_id: id,
+})
 export type ExecutionCaller = z.infer<typeof ExecutionCallerSchema>
 export const ExecutionFailureSchema = z.strictObject({
   code: id,
@@ -69,7 +75,7 @@ export const ManagedExecutionSchema = z.strictObject({
 export type ManagedExecution = z.infer<typeof ManagedExecutionSchema>
 
 /** Caller/owner are populated by the authenticated server, never trusted HTTP fields. */
-export const DispatchExecutionInputSchema = z.strictObject({
+const executionInputFields = {
   dispatch_key: id,
   expected_runtime_instance_id: id,
   workspace_id: id,
@@ -77,6 +83,19 @@ export const DispatchExecutionInputSchema = z.strictObject({
   prompt: z.string().min(1),
   caller: ExecutionCallerSchema,
   owner: ExecutionOwnerSchema,
+}
+/** Durable identity registration only: never sends a Runtime turn. */
+export const PrepareExecutionInputSchema = z.strictObject(executionInputFields)
+export type PrepareExecutionInput = z.infer<typeof PrepareExecutionInputSchema>
+export const PreparedExecutionSchema = ManagedExecutionSchema.extend({
+  runtime_instance_id: id,
+  session_id: id,
+})
+export type PreparedExecution = z.infer<typeof PreparedExecutionSchema>
+/** Requires the ID and identical frozen input returned/registered by prepare. */
+export const DispatchExecutionInputSchema = z.strictObject({
+  ...executionInputFields,
+  execution_id: id,
 })
 export type DispatchExecutionInput = z.infer<typeof DispatchExecutionInputSchema>
 export const GetExecutionInputSchema = z.strictObject({
@@ -108,12 +127,16 @@ export const RespondExecutionInputSchema = GetExecutionInputSchema.extend({
   answer: z.string(),
 })
 export type RespondExecutionInput = z.infer<typeof RespondExecutionInputSchema>
-export const ExecutionSubscriptionInputSchema = GetExecutionInputSchema.extend({ after_seq: seq })
+export const ExecutionSubscriptionInputSchema = GetExecutionInputSchema.extend({
+  after_seq: seq,
+})
 export type ExecutionSubscriptionInput = z.infer<typeof ExecutionSubscriptionInputSchema>
 export type ExecutionFactListener = (execution: ManagedExecution) => void
 
 /** All operations authorize owner before looking up or replaying a key. */
 export interface ExecutionPort {
+  /** Replay returns current facts, never resets a fence/terminal state or claims a turn. */
+  prepare(input: PrepareExecutionInput): Promise<PreparedExecution>
   dispatch(input: DispatchExecutionInput): Promise<ManagedExecution>
   get(input: GetExecutionInput): Promise<ManagedExecution | null>
   interrupt(input: InterruptExecutionInput): Promise<InterruptExecutionOutcome>
@@ -148,7 +171,17 @@ export const RuntimeExecutionFactSchema = z.strictObject({
   last_event_at: timestamp,
 })
 export type RuntimeExecutionFact = z.infer<typeof RuntimeExecutionFactSchema>
-export const RuntimeDispatchInputSchema = DispatchExecutionInputSchema.extend({ execution_id: id })
+// Independent wire schema: Core prepare/dispatch admission does not change Runtime HTTP.
+export const RuntimeDispatchInputSchema = z.strictObject({
+  dispatch_key: id,
+  expected_runtime_instance_id: id,
+  workspace_id: id,
+  session_id: id.optional(),
+  prompt: z.string().min(1),
+  caller: ExecutionCallerSchema,
+  owner: ExecutionOwnerSchema,
+  execution_id: id,
+})
 export type RuntimeDispatchInput = z.infer<typeof RuntimeDispatchInputSchema>
 export const RuntimeTargetSchema = z.strictObject({
   dispatch_key: id,
@@ -156,15 +189,31 @@ export const RuntimeTargetSchema = z.strictObject({
 })
 export type RuntimeTarget = z.infer<typeof RuntimeTargetSchema>
 export const RuntimeLookupOutcomeSchema = z.discriminatedUnion('outcome', [
-  z.strictObject({ outcome: z.literal('found'), execution: RuntimeExecutionFactSchema }),
+  z.strictObject({
+    outcome: z.literal('found'),
+    execution: RuntimeExecutionFactSchema,
+  }),
   // A 404 never permits retry: the runtime may have lost its registry.
-  z.strictObject({ outcome: z.literal('not_found'), authoritative: z.literal(false) }),
+  z.strictObject({
+    outcome: z.literal('not_found'),
+    authoritative: z.literal(false),
+  }),
 ])
 export type RuntimeLookupOutcome = z.infer<typeof RuntimeLookupOutcomeSchema>
 export const RuntimeFenceOutcomeSchema = z.discriminatedUnion('outcome', [
-  z.strictObject({ outcome: z.literal('fenced'), dispatch_key: id, runtime_instance_id: id }),
-  z.strictObject({ outcome: z.literal('accepted'), execution: RuntimeExecutionFactSchema }),
-  z.strictObject({ outcome: z.literal('not_authoritative'), reason: z.string().min(1) }),
+  z.strictObject({
+    outcome: z.literal('fenced'),
+    dispatch_key: id,
+    runtime_instance_id: id,
+  }),
+  z.strictObject({
+    outcome: z.literal('accepted'),
+    execution: RuntimeExecutionFactSchema,
+  }),
+  z.strictObject({
+    outcome: z.literal('not_authoritative'),
+    reason: z.string().min(1),
+  }),
 ])
 export type RuntimeFenceOutcome = z.infer<typeof RuntimeFenceOutcomeSchema>
 export const RuntimeInterruptInputSchema = RuntimeTargetSchema.extend({
@@ -175,12 +224,19 @@ export type RuntimeInterruptInput = z.infer<typeof RuntimeInterruptInputSchema>
 export const RuntimeInterruptOutcomeSchema = z.discriminatedUnion('outcome', [
   z.strictObject({
     outcome: z.literal('interrupted'),
-    execution: RuntimeExecutionFactSchema.extend({ status: z.literal('interrupted') }),
+    execution: RuntimeExecutionFactSchema.extend({
+      status: z.literal('interrupted'),
+    }),
   }),
-  z.strictObject({ outcome: z.literal('delivered'), execution: RuntimeExecutionFactSchema }),
+  z.strictObject({
+    outcome: z.literal('delivered'),
+    execution: RuntimeExecutionFactSchema,
+  }),
   z.strictObject({
     outcome: z.literal('ended'),
-    execution: RuntimeExecutionFactSchema.extend({ status: z.enum(TERMINAL_EXECUTION_STATUSES) }),
+    execution: RuntimeExecutionFactSchema.extend({
+      status: z.enum(TERMINAL_EXECUTION_STATUSES),
+    }),
   }),
   z.strictObject({ outcome: z.literal('execution_mismatch') }),
   z.strictObject({ outcome: z.literal('fenced') }),
@@ -193,7 +249,11 @@ export const ManagedExecutionErrorSchema = z.discriminatedUnion('status', [
     code: z.literal('invalid_request'),
     message: z.string(),
   }),
-  z.strictObject({ status: z.literal(404), code: z.literal('not_found'), message: z.string() }),
+  z.strictObject({
+    status: z.literal(404),
+    code: z.literal('not_found'),
+    message: z.string(),
+  }),
   z.strictObject({
     status: z.literal(409),
     code: z.enum(['dispatch_conflict', 'execution_conflict', 'session_owned', 'request_conflict']),
@@ -239,6 +299,8 @@ export const MANAGED_RUNTIME_ROUTES = {
 /** Shared wire schema for every runtime; fence uses POST /executions/:key/fence. */
 export const managedExecutionJsonSchemas = {
   execution: z.toJSONSchema(ManagedExecutionSchema),
+  prepare: z.toJSONSchema(PrepareExecutionInputSchema),
+  prepared: z.toJSONSchema(PreparedExecutionSchema),
   dispatch: z.toJSONSchema(DispatchExecutionInputSchema),
   runtimeChat: z.toJSONSchema(RuntimeDispatchInputSchema),
   runtimeFact: z.toJSONSchema(RuntimeExecutionFactSchema),

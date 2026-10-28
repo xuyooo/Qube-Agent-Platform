@@ -21,3 +21,17 @@ prepare 的 Session 身份归属与运行时占用分开说明；Core Session cl
 文档范围：本目录 README、02/03/04/06/07（同步修订与 P1/T2 派发约束）、本记录、reports/Execution-prepare-contract-handoff.md。不得改写 05、F0/F1/T1/T2 历史报告。修订发布为 3.2.2-draft，明确仅执行身份恢复契约变化，原安全与先编码后统一验收规则保留。
 
 验收：prepare 并发同 key 稳定身份、受理前失败与登记后 ACK 丢失、身份/输入变更冲突、越权先于重放、prepare 重入不启动、未 prepare 的 dispatch 拒绝、已预登记取消与迟到 dispatch 的双向竞争、派发后 ACK 丢失按 ID 读取而不重发、旧 seq/终态不回退；T1 respond 与现有 F1 套件回归、类型/导入/构建检查。F2 HTTP runner 如未改 runtime wire 仍需适用回归证明无意外变更。没有真实 Core/runtime 环境时只能声明 schema/fake 自检通过，P1 真实持久化及 fence 验收仍待完成。
+
+## 落实的 schema 与错误语义（3.2.2-draft）
+
+- PrepareExecutionInput：原 dispatch 的 dispatch_key、expected_runtime_instance_id、workspace_id、可选 session_id、prompt、caller(actor_id/service_id)、owner(owner_id/owner_ref)，严格 schema。完整字段规范化绑定；可选 session 省略与 undefined 等价，显式 session 不等价于省略；prompt 精确比较，不擅自 trim/归一化。对象 key 排列不影响等价性。
+- PreparedExecution：ManagedExecution 的 runtime_instance_id/session_id 均收紧为非空 string；首次 queued/not_sent/seq=0、started_at=null，重入可返回后续任意当前事实。
+- DispatchExecutionInput：同一 prepare 输入加必填 execution_id。保留完整输入以核验冻结载荷，不能替换 prompt/caller/身份；Core 只消费登记载荷。必须仍传 prepare 时的显式/省略 session 输入，返回的 Session ID 用于领域绑定，不把自动生成 ID 补进原 prepare 输入。
+- 未登记 ID 拒绝 404/not_found；登记输入变化 409/dispatch_conflict；他人 owner/已撤权 404，先鉴权不泄露重放结果；已 fence 拒绝 409/execution_conflict；运行占用冲突 409/session_owned；首次登记/尚未发送时实例漂移 412。历史重入返回旧事实，不因实例更换抹除原登记身份。
+- interrupt 对 queued/not_sent 返回 fenced 和 interrupted/fenced 事实；派发先赢则使用定向中断，delivered 不等于停止，fake 显示 unknown 并保留 Session 运行占用。重复派发返回当前事实且不创建第二 turn；这不是允许 T2 用重派发恢复 ACK。
+- Session 身份所有权持久且按 owner/workspace 验证。prepare 不持有运行占用；dispatch 在已有 Core claim 边界原子准入，终态释放运行占用但不释放身份所有权，unknown 必须保留占位。Fake 只模拟自己登记的托管身份；真实普通 Session/租约/所有权路径由 P1/P2 验证，不以新 Map 替代真实机制。
+- RuntimeDispatchInputSchema 为独立 strictObject，与原 HTTP 字段/必填列表一致；无 prepare HTTP 路由或新 wire 字段。FakeExecution 仍独立于 FakeRuntime，acceptedCount 只计 fake 模拟 turn，不代表真实 Runtime 已调用。
+
+T2 旧报告与 05 等历史记录不改写。contract-gap.test.ts 改为三项修复回归：两种 dispatch 503 都可用已存 ID 读取；取消阻止迟到派发；prepare ACK 丢失后重入并 fence 无 turn。真实 Core 持久化/崩溃恢复/双连接取消竞争仍待 P1 与最终环境验收。
+
+T2 首次绑定必须能保存 seq=0 的 prepare 身份；Run.applied_exec_seq 初始也为 0，不能仅因常规旧 seq 判定而丢弃首次 execution/session 绑定。绑定与后续事实单调投影分别处理，重复绑定须核验身份一致且不能覆盖已有新事实。准备时未传 session_id 的请求后续仍保持省略；不得为了投影方便改变被冻结的输入。

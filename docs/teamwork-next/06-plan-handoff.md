@@ -1,6 +1,8 @@
-# 3.2.1 方案修订与接手规则
+# 3.2.2-draft 方案修订与接手规则
 
-版本：3.2.1-draft；日期：2026-10-26。本文与 README、02-contracts、03-parallel-plan 一起作为后续模型接手依据；修订方案不代表已完成产品实现。
+> 2026-10-28 当前修订：**3.2.2-draft**，仅新增执行身份恢复契约，详见 [08 决策](08-execution-prepare-amendment.md)。复用 F0 为唯一修复 owner；T2 仍 incomplete，修复集成后恢复原 T2，不启动 T3。先串行编码、后统一环境验收及原安全门禁保持不变，调度以 08 决策及 07 文末规则为准。
+
+版本：3.2.2-draft；日期：2026-10-28。本文与 README、02-contracts、03-parallel-plan 一起作为后续模型接手依据；修订方案不代表已完成产品实现。
 
 ## 1. 本次决定
 
@@ -70,3 +72,7 @@
 统一方案 plan_commit：6180dea45d6c244d2907b9f038dd087176286d4c，提交于 codex/teamwork-f0；本地 codex/teamwork-integration 已从记录的 base 快进纳入该候选。主 checkout 保持 codex/webhook-array-filter，7 份未跟踪文档逐文件与已提交内容比对一致后已删除。权威文档从 F0/集成分支读取，不再从原 checkout 复制。后续派发使用包含本轮文字清理的方案后继提交，并记录其 SHA。
 
 本次只提交方案；migrations.ts 抽取、harness、类型版本对齐及新增验收尚待 F0 实施。F0 继续 in_review，后续 task 未唤醒；未 push、合并 main 或部署。原 05 报告保留不改。
+
+## 3.2.2-draft 执行身份恢复修订
+
+08 决策基线为 afba63b07cde99ce7ab6d2556185cf798302f634。本次修复提交及后继报告共同构成新 contract/plan 证据；具体 SHA 见 Execution-prepare-contract-handoff 报告与最终上报，不将历史 3.1/3.2.1 验收记录改写为新版本通过。仅 schema/fake 与直接消费者完成后可解除 T2 的接口阻断；T2 仍需恢复并实现六方法，P1 仍需实现持久 prepare、授权、Session claim 及原子 fence。最终真实门禁等待统一环境验收。

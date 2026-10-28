@@ -9,7 +9,10 @@ it('500 seeded dispatch/fence and interrupt/resolve schedules preserve identity 
     const trace: string[] = []
     try {
       const runtime = new FakeRuntime()
-      const request = runtimeInput({ dispatch_key: `key-${seed}`, execution_id: `exec-${seed}` })
+      const request = runtimeInput({
+        dispatch_key: `key-${seed}`,
+        execution_id: `exec-${seed}`,
+      })
       const target = {
         dispatch_key: request.dispatch_key,
         expected_runtime_instance_id: 'runtime-1',
@@ -26,12 +29,19 @@ it('500 seeded dispatch/fence and interrupt/resolve schedules preserve identity 
         trace.push('accept before fence')
         hold.resolve()
         const fact = await dispatch
-        expect(await runtime.fence(target)).toMatchObject({ outcome: 'accepted', execution: fact })
+        expect(await runtime.fence(target)).toMatchObject({
+          outcome: 'accepted',
+          execution: fact,
+        })
         expect(runtime.acceptedCount).toBe(1)
       }
       const execution = new FakeExecution()
       const { execution_id: _id, ...input } = request
-      const first = await execution.dispatch(input)
+      const prepared = await execution.prepare(input)
+      const first = await execution.dispatch({
+        ...input,
+        execution_id: prepared.id,
+      })
       const stop = {
         execution_id: first.id,
         owner: first.owner,
@@ -72,7 +82,9 @@ it('500 seeded dispatch/fence and interrupt/resolve schedules preserve identity 
         expect(execution.emit(first.id, { status: 'running', last_seq: seq })).toEqual(final)
       }
     } catch (error) {
-      throw new Error(`seed=${seed}; trace=${JSON.stringify(trace)}`, { cause: error })
+      throw new Error(`seed=${seed}; trace=${JSON.stringify(trace)}`, {
+        cause: error,
+      })
     }
   }
 })

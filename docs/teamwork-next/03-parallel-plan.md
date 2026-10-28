@@ -1,6 +1,8 @@
 # 多 Agent 并行开发任务板
 
-版本：3.2.1-draft · 日期：2026-10-26。已有 8 个 task 下发；当前按用户要求串行推进，仅 F0 获准继续，其他 task 等待。任务衔接见 [版本与接手规则](06-plan-handoff.md)。本文支持多模型并行，但波次不是自动唤醒授权。
+> 2026-10-28 当前修订：**3.2.2-draft**，仅新增执行身份恢复契约，详见 [08 决策](08-execution-prepare-amendment.md)。复用 F0 为唯一修复 owner；T2 仍 incomplete，修复集成后恢复原 T2，不启动 T3。先串行编码、后统一环境验收及原安全门禁保持不变，调度以 08 决策及 07 文末规则为准。
+
+版本：3.2.2-draft · 日期：2026-10-28。已有 8 个 task 下发；当前按用户要求串行推进，仅 F0 获准继续，其他 task 等待。任务衔接见 [版本与接手规则](06-plan-handoff.md)。本文支持多模型并行，但波次不是自动唤醒授权。
 
 ## 1. 派发规则
 
@@ -23,7 +25,7 @@
 | F0 / INT+契约 | 固定 main、冲突清单、SQL 编号；internal/types/{managed-execution,managed-session}.ts；plugins/teamwork/{contracts/**,server/ports.ts,package.json,tsconfig.json,测试/构建配置}；所有空目录/index；02-contracts §11 的独立 PG 测试配置/harness；§9 列出的 Dockerfile、逐包构建配置和 lockfile；新增 internal/types/plugin-extensions.ts 冻结 PluginGuardRegistry/McpScopeRegistry；本文基线记录 | 无 | 无 | 所有公开类型包括 Tx、TeamworkClient 完整可编译；CP/Web/scheduler 消费空包构建通过；镜像构建及生产依赖加载检查通过；test:teamwork harness smoke 通过（真实 PG）；测试命令可执行；导入禁区检查 |
 | F1 / QA-fake | plugins/teamwork/test/{fakes,contracts,mocks}/**，全部共享 fake、FakeTeamworkClient 与 API mock | F0 | 无 | 全部 port 实现、自测故障开关与事务回滚；不依赖业务实现 |
 | F2 / QA-runtime | control-plane/test/managed-runtime/**，共享 HTTP 契约 runner、E/O 测试工具 | F0 | F1 | 对 FakeRuntime 全绿；测试四种 runtime 的启动参数明确 |
-| P1 / Core | control-plane/src/services/execution/**，新执行 repo/adapter/facts/projection；control-plane/migrations/149_managed_executions.sql | F0 | F1、F2 | 对 fake 完成 E 核心测试；未接入生产入口，无运行时 NotImplemented 暴露 |
+| P1 / Core | control-plane/src/services/execution/**，新执行 repo/adapter/facts/projection；control-plane/migrations/149_managed_executions.sql | F0 | F1、F2 | 持久 prepare/输入指纹/Session 身份与运行 claim、dispatch 与 interrupt 原子 fence；对 fake 完成 E 核心测试；未接入生产入口，无运行时 NotImplemented 暴露 |
 | R0 / Probe契约 | docs/teamwork-next/runtime-mount-probe.md；新增 internal/types/mount-probe.ts 及 schema 测试 | F0 | 无 | 核对现有 AFS 接口；冻结 probe 来源、认证、请求/响应/错误 schema 和实例语义；不实现各 runtime 端点 |
 | R1 / Claude | agents/claude-code/** | F0、R0 | F2 | registry/lookup/fence/412/定向 interrupt 测试通过；必要 mount 端点接入并鉴权 |
 | R2 / ACP | internal/acp-adapter/**、agents/{codex,goose}/** | F0、R0 | F2 | Codex、Goose 分别通过 E runtime suite；bridge 回收不丢执行身份 |
@@ -31,7 +33,7 @@
 | P2 / Core集成 | services/chat/{executeChat,dispatchChatTurn,session-turn,agent-call-delivery}.ts；lib/{sse,sse-aggregate,session-recovery}.ts；mcp/{server,tools}.ts（修改）、mcp/scope-registry.ts（新建）、mcp/tools/agent.ts（修改）；workspaces 启动/问题/停止入口（F0 列出精确文件）；services/db/sessions.ts；普通入口相关测试 | P1、R1、R2、R3、F1、F2 | 无 | 真实本地 runtime E+O；所有普通入口托管隔离；原 Chat/AgentCall 回归；scope registry 公共化。P2 完成前托管执行仅测试装配可用 |
 | D1 / 数据 | plugins/teamwork/server/db/**、control-plane/migrations/150_teamwork_domain.sql；共享 fake 若需修正由 F1 owner 另 PR | F0 | F1 | 真实 PG 与内存 repo 共用 contract suite；partial unique、版本冲突、事务 rollback |
 | T1 / 命令 | plugins/teamwork/server/{state-machine,commands,routes,authz}.ts；test/commands/** 及交接报告 | D1、F1 | 无 | D 命令子集对 fake ports +真实 PG；start/pause/cancel/retry/resolve/accept；同事务入队 |
-| T2 / Run | plugins/teamwork/server/run-lifecycle/** 及测试 | D1、F1 | 无 | 单一投影、seq、终态吸收、人工 resolve 两步、outcome 幂等；不等待真实执行层 |
+| T2 / Run | plugins/teamwork/server/run-lifecycle/** 及测试 | D1、F1 | 无 | prepare→身份/绑定投影提交→dispatch；ACK 丢失按 ID 读取、取消恢复后 fence；单一投影、seq、终态吸收、人工 resolve 两步、outcome 幂等；不等待真实执行层 |
 | T3 / 资源 | plugins/teamwork/server/resources/** 及测试 | D1、F1、R0 | 无 | FakeAfs 挂起/迟到/uncertain/证据解除/只读/digest；真实 probe 接口只在 G4 环境验收 |
 | T4 / 上下文工具 | plugins/teamwork/server/{context,templates,tools,scope-resolver}.ts、templates/** 及测试 | D1、F1 | 无 | 冻结模板、run_ref 越权/迟到拒绝、普通 call_agent 不暴露；用 FakeMcp/ResourceManager |
 | T5 / 编排 | plugins/teamwork/server/reconcile/**、worker/{reconcile,sweep}.ts、server/internal-routes.ts 及测试 | D1、F1 | 无 | 纯判定+事务外动作、事件/补扫、合并唤醒、safe retry、control_intent 优先；全部协作者注入 fake |
@@ -86,7 +88,7 @@ G0 前解决跨包 import、镜像打包、Tx 队列 adapter、完整 Row 类型
 
 ~~~text
 你负责 WP <ID>。当前状态 planned，基线 <commit>，目标集成分支 <branch>。
-方案版本 3.2.1-draft；记录 plan_commit、contract_commit。
+方案版本 3.2.2-draft；记录 plan_commit、contract_commit。
 必读：README、02-contracts、03-parallel-plan、06-plan-handoff、F0 精确路径清单。
 旧提示词与新版方案冲突时，以新版方案为准；保留正确已有实现，列出差异，不整包重做。
 开工前核对：<已合入依赖与 SHA>；未满足则报告，不补写别人的模块。

@@ -17,6 +17,17 @@ import type { TeamworkClient, WorkItem } from '@qap/teamwork/contracts';
 ${consumer === 'web' ? '' : "import type { Repos, ExecutionPort } from '@qap/teamwork/ports';"}
 import '@qap/teamwork/${consumer === 'web' ? 'web' : consumer === 'scheduler' ? 'worker' : 'server'}';
 export type Consumer = [TeamworkClient, WorkItem${consumer === 'web' ? '' : ', Repos, ExecutionPort'}];
+${
+  consumer === 'web'
+    ? ''
+    : `export async function prepareThenDispatch(port: ExecutionPort, input: Parameters<ExecutionPort['prepare']>[0]) {
+  const prepared = await port.prepare(input);
+  const session: string = prepared.session_id;
+  const instance: string = prepared.runtime_instance_id;
+  const result = await port.dispatch({ ...input, execution_id: prepared.id });
+  return { session, instance, result };
+}`
+}
 export const states = TaskStatusSchema.options;
 `
   await writeFile(resolve(dir, 'consumer.ts'), source)

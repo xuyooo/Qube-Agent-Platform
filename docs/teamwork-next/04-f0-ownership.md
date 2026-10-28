@@ -1,5 +1,7 @@
 # F0 基线、冻结边界与路径归属
 
+> 2026-10-28 当前修订：**3.2.2-draft**，仅新增执行身份恢复契约，详见 [08 决策](08-execution-prepare-amendment.md)。复用 F0 为唯一修复 owner；T2 仍 incomplete，修复集成后恢复原 T2，不启动 T3。先串行编码、后统一环境验收及原安全门禁保持不变，调度以 08 决策及 07 文末规则为准。
+
 核对日期：2026-10-25。F0 基线为启动时本地 `origin/main` 与本 worktree HEAD：`3a0540eb35614ed4e2951a524052753a4dff15fc`。未 fetch，不声称远端最新；另一本地 `main` 当前为 `0758e7e42782da045b3c59e1a7cdeb915e4a6224`，不能将两个引用混写。当前基线最高迁移为 `148_agent_calls.sql`，本地 main 最高为 147。原 checkout `C:/workspace/agent-platform` 只读，四份方案复制到本 worktree。
 
 ## 迁移预留
@@ -119,3 +121,7 @@ Docker 不可用时镜像构建与最终镜像 smoke 必须保持待验收，不
 ## 3.2.1 迁移边界补充
 
 F0 新增（NEW）control-plane/src/services/db/migrations.ts、migrations.test.ts；修改（MODIFY）control-plane/src/services/db/pool.ts，按 02 §12 提取无全局连接副作用的 runMigrations，生产 initDb 保留入口与迁移语义。test/teamwork/README.md 需列 CREATEDB 与 CREATE EXTENSION pgcrypto 等实际权限。03 的 F0 完成标准包含真实 PG harness smoke；只添加命令不能算通过。
+
+## 3.2.2-draft 单一契约修复路径例外
+
+仅本次 F0 owner 可修改 08 逐项列出的公共 managed-execution、F1 FakeExecution/共享契约/直接消费者测试、消费编译 fixture，以及 T2 contract-gap.test.ts。此授权不移交 F1/T1/T2 的长期归属，不扩张至 P1 真 Core 或 T2 六方法。恢复派发须引用本修复已集成 head 与 08；真实持久化、Session claim、并发 fence 的验收仍归 P1。

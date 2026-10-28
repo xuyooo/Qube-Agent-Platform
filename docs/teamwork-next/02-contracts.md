@@ -1,6 +1,8 @@
 # 实施契约与验收边界
 
-状态：3.2.1-draft 的设计契约。F0 将本文落实为可编译类型与运行时 schema 后冻结；以下路径为待创建目标，不代表已有实现。
+> 2026-10-28 当前修订：**3.2.2-draft**，仅新增执行身份恢复契约，详见 [08 决策](08-execution-prepare-amendment.md)。复用 F0 为唯一修复 owner；T2 仍 incomplete，修复集成后恢复原 T2，不启动 T3。先串行编码、后统一环境验收及原安全门禁保持不变，调度以 08 决策及 07 文末规则为准。
+
+状态：3.2.2-draft 的设计契约。执行预登记 schema/fake 由本次单一修复包落实；路径归属不代表所有生产实现已完成，真实验收仍待环境。
 
 ## 1. 所有权与依赖方向
 
@@ -11,7 +13,7 @@
 - plugins/teamwork/server/db/tx.ts：实现 WithTx，复用 pg client；队列 adapter 的 executeSql 必须使用同一事务连接，不能退回 pool.query。
 - shared fake 全部在 plugins/teamwork/test/fakes/**；各工作包只消费，由 F1 维护。测试用 fake 与生产模块组装相同接口。
 
-F0 冻结以下 ports：ExecutionPort（dispatch/get/interrupt/resolve/respond/subscribe）、Repos、StateMachine、Reconciler、RunLifecycle、ContextBuilder、ResourceManager、LifecycleGuard、QueuePort、Clock、TeamworkClient（Web 领域客户端）、HostSessionView、PluginManifest、PluginGuard/PluginGuardRegistry、McpScopeRegistry。各模块通过工厂注入，不引入通用事件总线。
+F0 冻结以下 ports：ExecutionPort（prepare/dispatch/get/interrupt/resolve/respond/subscribe）、Repos、StateMachine、Reconciler、RunLifecycle、ContextBuilder、ResourceManager、LifecycleGuard、QueuePort、Clock、TeamworkClient（Web 领域客户端）、HostSessionView、PluginManifest、PluginGuard/PluginGuardRegistry、McpScopeRegistry。各模块通过工厂注入，不引入通用事件总线。
 
 Tx 的 query 与 QueuePort 所需 db adapter 明确定型，不使用 unknown 或 any 隐藏事务连接；优先从当前安装的 pg/pg-boss 类型提取最小接口。F0 实际检查已安装类型及调用方式，给出编译样例，不能仅按库名猜测能力。
 
@@ -56,7 +58,12 @@ Execution/Run：queued / starting / running / waiting_input / succeeded / failed
 
 F0 需要冻结真实 JSON schema、错误码与每种 runtime 的用例，以下为最低必须项：
 
-- dispatch 输入：dispatch_key、目标实例、workspace、可选 session、prompt、caller 身份、通用 execution owner。凭据由 Core 注入，不信任客户端自报。
+- prepare 输入：dispatch_key、目标实例、workspace、可选显式 session、完整 prompt、caller 身份、通用 execution owner。凭据及身份由可信 Core 注入，不信任客户端自报。以完整规范化输入绑定 key，授权先于重放；所有身份/输入变化冲突，字段排列不影响等价性。
+- prepare 原子持久登记 execution/Session 身份，首次返回 queued/not_sent、last_seq=0、非空 execution/session/runtime instance；绝不发送 turn/创建 AgentCall/调用模型。重入返回当前事实，不回退 seq、不清 fence、不复活终态。
+- Core dispatch 输入为原 prepare 输入加必填 execution_id，必须匹配已登记身份与完整输入；未登记 404、输入变化 409、已 fence 409。无隐式创建或兼容 fallback。RuntimeDispatchInput 独立定义，原 runtime HTTP wire 未变。
+- T2 先 prepare，再把身份与绑定投影事务提交，最后 dispatch；prepare ACK 丢失可以原输入重入。派发 ACK 丢失只按已存 ID get，不重发找 ID；404/unknown 不证明未执行。cancel 即使与 prepare ACK 丢失交错，也先安全重入获取身份再 fence，不能再派发。
+- interrupt 对 not_sent 登记原子返回 fenced/interrupted；与迟到 dispatch 竞争，取消先赢则永不受理，派发先赢按具体实例/执行定向中断，未确认停止保留 unknown/活动占位。
+- Session 身份所属 owner/workspace 与运行占用分开：prepare 验证或创建托管身份，但不持有运行 claim；dispatch 才经既有 Core Session claim 准入。一个 Session 同时最多一个活动执行，unknown 不释放；终态释放运行占用但不移交身份所有权。不得覆盖普通 Session 所有权或绕过 claim。
 - runtime /chat 接收 dispatch_key + expected_runtime_instance_id；错误实例在执行任何副作用前返回 412。
 - GET /executions/:key 返回该实例已知执行事实；查询 404 不是未执行证明。
 - fence(key, expected_instance) 原子阻止该 key 将来受理并报告当前状态；记录淘汰或实例不明时返回 not_authoritative。

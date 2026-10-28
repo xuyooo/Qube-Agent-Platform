@@ -12,7 +12,7 @@ const input = {
 }
 beforeEach(async () => {
   h = setup()
-  const fact = await h.execution.dispatch({
+  const request = {
     dispatch_key: 'dispatch-1',
     expected_runtime_instance_id: h.execution.instanceId,
     workspace_id: 'workspace-1',
@@ -20,13 +20,22 @@ beforeEach(async () => {
     prompt: 'Work',
     caller: { actor_id: 'owner-1', service_id: 'teamwork' },
     owner: { owner_id: 'owner-1', owner_ref: 'task-1' },
+  }
+  const prepared = await h.execution.prepare(request)
+  const fact = await h.execution.dispatch({
+    ...request,
+    execution_id: prepared.id,
   })
   h.execution.ask(fact.id, 'question-1')
   await h.repos.withTx(async (tx) => {
     await h.repos.insertTask(tx, taskFixture({ status: 'in_progress' }))
     await h.repos.insertRun(
       tx,
-      runFixture({ status: 'waiting_input', execution_id: fact.id, session_id: 'session-1' }),
+      runFixture({
+        status: 'waiting_input',
+        execution_id: fact.id,
+        session_id: 'session-1',
+      }),
     )
     await h.repos.bindSession(tx, {
       session_id: 'session-1',
@@ -55,13 +64,19 @@ it('Core rejects a question belonging to another turn', async () => {
 })
 it('task/session/run binding mismatch is rejected before responding', async () => {
   await expect(
-    h.service.respond(principal, 'task-1', 'question-1', { ...input, session_id: 'other-session' }),
+    h.service.respond(principal, 'task-1', 'question-1', {
+      ...input,
+      session_id: 'other-session',
+    }),
   ).rejects.toMatchObject({ body: { code: 'invalid_transition' } })
 })
 it('changed answers cannot replay a response ID', async () => {
   await h.service.respond(principal, 'task-1', 'question-1', input)
   await expect(
-    h.service.respond(principal, 'task-1', 'question-1', { ...input, answers: { answer: 'No' } }),
+    h.service.respond(principal, 'task-1', 'question-1', {
+      ...input,
+      answers: { answer: 'No' },
+    }),
   ).rejects.toMatchObject({ body: { code: 'idempotency_conflict' } })
 })
 it('lost ACK resumes durable reservation even after the same run advances', async () => {
