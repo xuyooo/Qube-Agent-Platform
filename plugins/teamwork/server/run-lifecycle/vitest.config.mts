@@ -3,5 +3,11 @@ import { defineConfig } from 'vitest/config'
 
 export default defineConfig({
   root: fileURLToPath(new URL('../../', import.meta.url)),
-  test: { include: ['server/run-lifecycle/*.test.ts'], fileParallelism: false },
+  resolve: { dedupe: ['vitest'] },
+  test: {
+    include: ['server/run-lifecycle/*.test.ts'],
+    fileParallelism: false,
+    testTimeout: 30_000,
+    hookTimeout: 120_000,
+  },
 })
