@@ -1,6 +1,9 @@
 import type { ManagedExecution } from '../../../internal/types/managed-execution.js'
 import type {
   Actor,
+  AfsArtifactVerificationInput,
+  AfsArtifactVerificationOutcome,
+  AfsInvalidationOutcome,
   AfsObservation,
   AfsOperation,
   AfsOutcome,
@@ -130,9 +133,16 @@ export interface ResourceManager {
   probe(taskId: string): Promise<ResourceOutcome>
 }
 export interface AfsPort {
+  /** Read-only; unknown MUST preserve uncertain occupancy. No mutation retry. */
+  verifyOperation(input: AfsOperation): Promise<AfsInvalidationOutcome>
+  /** Fresh bytes + immutable snapshot evidence, never probe.digest or DB checksums alone. */
+  verifyArtifacts(input: AfsArtifactVerificationInput): Promise<AfsArtifactVerificationOutcome>
   execute(input: AfsOperation): Promise<AfsOutcome>
   probe(
-    input: Pick<AfsOperation, 'resource_id' | 'external_id' | 'workspace_id' | 'path'>,
+    input: Pick<
+      AfsOperation,
+      'owner_id' | 'task_id' | 'resource_id' | 'external_id' | 'workspace_id' | 'path'
+    >,
   ): Promise<AfsObservation>
 }
 export interface LifecycleGuard {

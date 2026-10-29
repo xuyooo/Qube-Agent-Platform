@@ -14,13 +14,16 @@ for (const consumer of consumers) {
   await mkdir(dir, { recursive: true })
   const source = `import { TaskStatusSchema } from '@qap/teamwork/contracts';
 import type { TeamworkClient, WorkItem } from '@qap/teamwork/contracts';
-${consumer === 'web' ? '' : "import type { Repos, ExecutionPort } from '@qap/teamwork/ports';"}
+${consumer === 'web' ? '' : "import type { Repos, ExecutionPort, AfsPort } from '@qap/teamwork/ports';"}
 import '@qap/teamwork/${consumer === 'web' ? 'web' : consumer === 'scheduler' ? 'worker' : 'server'}';
-export type Consumer = [TeamworkClient, WorkItem${consumer === 'web' ? '' : ', Repos, ExecutionPort'}];
+export type Consumer = [TeamworkClient, WorkItem${consumer === 'web' ? '' : ', Repos, ExecutionPort, AfsPort'}];
 ${
   consumer === 'web'
     ? ''
-    : `export async function prepareThenDispatch(port: ExecutionPort, input: Parameters<ExecutionPort['prepare']>[0]) {
+    : `export async function verifyAfs(afs: AfsPort, operation: Parameters<AfsPort['verifyOperation']>[0], artifacts: Parameters<AfsPort['verifyArtifacts']>[0]) {
+  return [await afs.verifyOperation(operation), await afs.verifyArtifacts(artifacts)];
+}
+export async function prepareThenDispatch(port: ExecutionPort, input: Parameters<ExecutionPort['prepare']>[0]) {
   const prepared = await port.prepare(input);
   const session: string = prepared.session_id;
   const instance: string = prepared.runtime_instance_id;

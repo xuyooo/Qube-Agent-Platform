@@ -1,8 +1,8 @@
-# 3.2.2-draft 方案修订与接手规则
+# 3.2.3-draft 方案修订与接手规则
 
-> 2026-10-28 当前修订：**3.2.2-draft**，仅新增执行身份恢复契约，详见 [08 决策](08-execution-prepare-amendment.md)。复用 F0 为唯一修复 owner；T2 仍 incomplete，修复集成后恢复原 T2，不启动 T3。先串行编码、后统一环境验收及原安全门禁保持不变，调度以 08 决策及 07 文末规则为准。
+> 2026-10-29 当前修订：**3.2.3-draft**，AFS 旧操作证据与产物校验见 [09](09-afs-evidence-amendment.md)。T2 已完成编码并集成 cdaec4b；T3 仍 incomplete。本次仅 F0 契约修复运行，集成后恢复原 T3，不推进 T4；先串行编码后统一验收与发布门禁保持不变。
 
-版本：3.2.2-draft；日期：2026-10-28。本文与 README、02-contracts、03-parallel-plan 一起作为后续模型接手依据；修订方案不代表已完成产品实现。
+版本：3.2.3-draft；日期：2026-10-29。本文与 README、02-contracts、03-parallel-plan 一起作为后续模型接手依据；修订方案不代表已完成产品实现。
 
 ## 1. 本次决定
 
@@ -19,7 +19,7 @@
 | I1/G2 | 拆 I1a 领域、I1b 真实执行、I1c 前端；G2-D/E 均为发布必需 |
 | U1/T6 | F0 冻结 PluginGuardRegistry，F1 提供 fake；U1 管路由，T6 管 guard，装配注册 |
 
-工作包共 30 个。原 I1 不再派发；R0 是新交付物，不能让 R1/R2 各自发明 probe schema。正确已有代码保留，按差异补齐，禁止为了版本更新整包重写。
+原工作包 30 个；3.2.3 追加 A0/A1 共 32 个（A0 为明确的外部产品依赖）。原 I1 不再派发；R0 是新交付物，不能让 R1/R2 各自发明 probe schema。正确已有代码保留，按差异补齐，禁止为了版本更新整包重写。
 
 ## 2. 已下发 task 映射
 
@@ -76,3 +76,7 @@
 ## 3.2.2-draft 执行身份恢复修订
 
 08 决策基线为 afba63b07cde99ce7ab6d2556185cf798302f634。本次修复提交及后继报告共同构成新 contract/plan 证据；具体 SHA 见 Execution-prepare-contract-handoff 报告与最终上报，不将历史 3.1/3.2.1 验收记录改写为新版本通过。仅 schema/fake 与直接消费者完成后可解除 T2 的接口阻断；T2 仍需恢复并实现六方法，P1 仍需实现持久 prepare、授权、Session claim 及原子 fence。最终真实门禁等待统一环境验收。
+
+## 3.2.3-draft 接手要求
+
+当前基线 4c1dfc3d6d85ba28ad4eddf4866c722a5f324928；T3 cfb93547071925742af05727940f6e3eacc431e6 仅为阻断证据，保留历史合入本修复分支。09 修订纳入后才恢复 T3 七方法；不把证据分支合入当作 T3 完成。后续派发引用新 contract/plan head，读取 09 的 op_attempt、持久操作/review 绑定、unknown 占位与 A0/A1 依赖。A0 外部仓库及发布权限需 INT 确认；缺实现是产品代码依赖，不是仅缺验收环境。

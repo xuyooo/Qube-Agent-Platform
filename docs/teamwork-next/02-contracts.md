@@ -1,8 +1,8 @@
 # 实施契约与验收边界
 
-> 2026-10-28 当前修订：**3.2.2-draft**，仅新增执行身份恢复契约，详见 [08 决策](08-execution-prepare-amendment.md)。复用 F0 为唯一修复 owner；T2 仍 incomplete，修复集成后恢复原 T2，不启动 T3。先串行编码、后统一环境验收及原安全门禁保持不变，调度以 08 决策及 07 文末规则为准。
+> 2026-10-29 当前修订：**3.2.3-draft**，AFS 旧操作证据与产物校验见 [09](09-afs-evidence-amendment.md)。T2 已完成编码并集成 cdaec4b；T3 仍 incomplete。本次仅 F0 契约修复运行，集成后恢复原 T3，不推进 T4；先串行编码后统一验收与发布门禁保持不变。
 
-状态：3.2.2-draft 的设计契约。执行预登记 schema/fake 由本次单一修复包落实；路径归属不代表所有生产实现已完成，真实验收仍待环境。
+状态：3.2.3-draft 的设计契约。执行预登记 schema/fake 由本次单一修复包落实；路径归属不代表所有生产实现已完成，真实验收仍待环境。
 
 ## 1. 所有权与依赖方向
 
@@ -50,7 +50,7 @@ Execution/Run：queued / starting / running / waiting_input / succeeded / failed
 - accept：只允许 in_review，version 与 result_run_id 匹配，重新检查挂载和 digest 后 done。
 - rework：保留旧结果和历史，恢复资源后新 Run；未确认恢复不能派发。
 - resolve_execution：命令事务内记录 pending_resolution；reconcile 事务外调用 Core；Run 只经投影更新。
-- resolve_resource：证据与 op_id 校验通过后 uncertain→resolved，事务外 probe 后继续；不是直接改 ready。
+- resolve_resource：证据与 op_id 校验通过后 uncertain→resolved，事务外 verifyOperation 核验全部旧操作永久失效，再结合当前观察及产物验证继续；不是直接改 ready。
 
 所有命令带 request_id、expected_version；命令占位用 INSERT ON CONFLICT，后续业务状态/事件/入队在同一事务。相同 request_id 不同 payload 返回 409。异步命令 202，版本/状态冲突 409，协议不符 426，未授权或不存在统一 404。
 
@@ -101,7 +101,7 @@ MCP scope 是有所有者的扩展点；移除 Preview 的 task 查询硬编码�
 
 AFS 路径按 task/work_item/run 隔离输出；Agent 不共同覆盖 deliverables 的同名文件。初期允许读共享 inputs、写各自 Run 目录，协调员汇总到提交目录。路径隔离不能替代 AFS 权限检查。
 
-所有 create/mount/seal/unmount/revoke 步骤持久化。只有 create 对象允许过期接手与迟到孤儿回收；mutate_mount 不确定时整挂载点禁止继续修改，直到旧操作失效证据成立。人工证据不能只写“已重启”。资源恢复基线不依赖尚未存在的 AFS 服务端序号能力。
+所有 create/mount/seal/unmount/revoke 步骤持久化。只有 create 对象允许过期接手与迟到孤儿回收；mutate_mount 不确定时整挂载点禁止继续修改，直到旧操作失效证据成立。人工证据不能只写“已重启”。真实安全恢复需要 09 指定的 A0 持久失效能力和 A1 适配器，现有 AFS 不具备；当前仅允许用冻结契约/fake 继续领域编码，不能宣称部署可用。
 
 R0 先决定 probe 来源：优先现有 AFS 状态接口；缺失则在四种 agent-server 增加受认证的只读 mount 观察端点。观察只能证明当前挂载模式，不能证明旧请求永不生效。R0 冻结的条件变更与 endpoint 由 R1/R2/R3 各自实现，资源模块不跨 runtime 写文件。
 
@@ -200,3 +200,9 @@ F0 修改 pool.ts 的 initDb：保留生产连接配置与调用入口，由生�
 harness 只 import migrations.ts，并传入本次临时数据库的 client 及由模块位置解析出的绝对 migrations 目录；禁止直接或间接 import pool.ts，不能通过修改 process.env.DATABASE_URL 再动态 import 绕过约束。插件领域仓库只能使用注入的 pool/Tx，不 import CP 全局 pool、不自行 new Pool、不读取连接环境变量。F0 导入边界检查覆盖以上禁区。
 
 test/teamwork/README.md 必须说明 TEST_DATABASE_URL、PostgreSQL 版本、临时库创建/销毁策略、账号权限与失败诊断。账号除 CREATEDB 及自己创建库的清理权限外，还须能在该库执行 CREATE EXTENSION pgcrypto（001_init.sql 使用）；环境需提供扩展。执行实际 migrations 验证权限，权限缺失明确失败，不跳过 SQL、不自动提权。harness smoke 还须证明只连接临时库、迁移重复运行不重复应用、失败回滚、多连接竞争及 pg-boss 同事务提交/回滚。以上是 F0 待实施及验收要求，本次文档修订不表示已经通过。
+
+## 13. AFS 证据与产物协议（3.2.3-draft）
+
+以 09 为完整规范。AfsPort 增加只读 verifyOperation/verifyArtifacts；AfsOperation 必须带可信 owner_id 和持久 Resource.op_attempt。verifyOperation 只返回绑定完整旧操作的 invalidated 或 unknown，当前模式、人工引用、单次 rejected 均不是永久失效回执。verifyArtifacts 以已有 Artifact.checksum 和 Submission.digest 建立规范化 manifest，fresh 读取不可变快照文件重算 SHA-256；没有不可写/身份/路径证据即 unknown。probe.digest 永不作为通过依据。
+
+T3 使用现有 CommandRecord 持久冻结操作输入及 review/snapshot 绑定，Resource.op_attempt 对每个新 op_id 单调 +1、重入不增加、不重置，耗尽即阻塞；不新增 operation_seq 列。resolved 仅表示人工记录待验证，不解除占位。T1/T2/D1 本包不改；A0/A1 的产品代码不是 QA 的隐藏职责。

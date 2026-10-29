@@ -116,7 +116,7 @@ read_write 使用同一形状，仅 mode 改为 read_write。没有精确挂载�
 
 ## 6. T3 消费冻结 AfsPort
 
-无需改 port：现有 `plugins/teamwork/server/ports.ts:AfsPort.probe` 接收 resource_id/external_id/workspace_id/path；生产适配器负责从可信存储解析 workspace、当前 runtime 实例、凭据和挂载名，不能把原始 path 直接转发。只有严格等于 `/mnt/afs/<合法名称>` 的挂载根可查询。产物子路径由独立 digest/产物验证处理，不能把子路径当新挂载名。
+3.2.3-draft 增加独立证据方法，probe 自身的 wire 不变。现有 `plugins/teamwork/server/ports.ts:AfsPort.probe` 接收可信 owner_id/task_id/resource_id/external_id/workspace_id/path；生产适配器负责从可信存储解析 workspace、当前 runtime 实例、凭据和挂载名，不能把原始 path 直接转发。只有严格等于 `/mnt/afs/<合法名称>` 的挂载根可查询。产物子路径由独立 digest/产物验证处理，不能把子路径当新挂载名。
 
 消费流程：验证 HTTP 状态及 Zod schema，再比较返回 workspace_id/runtime_instance_id/mount_name 与此次请求。schema 本身不能完成请求关联或服务认证；身份不符即失败，不能更新资源到安全状态。没有隐式重试或自动刷新实例后接受旧观察；新的观察需要重新核对持久绑定及资源操作状态。
 
@@ -134,3 +134,7 @@ not_authoritative/不可达/响应异常/实例不符都不能转为 read_only �
 - 验证超时旧 mount 迟到后仍能改变模式；read_only/absent、重启和租约过期均不能使 uncertain 自动解除。验收时保留操作时间线及证据。
 - T3/集成者验证外部目录绑定、底层目录仍可写、别名/打开句柄、执行停止及 digest 流程；仅本端点不宣告完整产物不可变。
 - 验证内置与 remote BYOI 路由均命中正确 runtime/namespace，凭据不跨 workspace，禁止重定向与缓存；后续真实装配提供凭据供应和传输保护。不能拿 F1 fake、F2 HTTP loopback 或本包 Zod 正反例当上述验收。
+
+## 8. 3.2.3-draft 边界补充
+
+09 冻结的 AfsPort.verifyOperation 和 verifyArtifacts 由 A0/A1 实现，非 R0/R1/R2/R3 mountinfo 职责。人工引用必须由真实来源核验；没有永久全迟到失效回执不得解除 uncertain。probe 的 nullable digest 仍必须 null，不能回显请求摘要。产物协议使用外部 AFS 不可变 snapshot 与 fresh bytes，覆盖其它可写别名/句柄，不能把内核 ro 或 absent 当不可变证明。A0/A1 产品代码及依赖见 03/04，不留给 QA 补写。

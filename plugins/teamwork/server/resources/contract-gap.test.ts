@@ -5,6 +5,8 @@ import { FakeClock } from '../../test/fakes/clock.js'
 import type { AfsPort } from '../ports.js'
 
 const operation: AfsOperation = {
+  owner_id: 'owner-1',
+  op_attempt: 1,
   task_id: 'task-1',
   workspace_id: 'workspace-1',
   resource_id: 'resource-1',
@@ -14,9 +16,9 @@ const operation: AfsOperation = {
   path: '/mnt/afs/task-1',
 }
 
-describe('T3 frozen AFS recovery contract gap (not ResourceManager acceptance)', () => {
+describe('T3 AFS evidence repair regression (not ResourceManager acceptance)', () => {
   for (const mode of ['read_only', 'absent'] as const) {
-    it(`${mode} cannot distinguish a fenced old operation from a live delayed write`, async () => {
+    it(`${mode} still cannot distinguish history, but the read-only evidence port can`, async () => {
       const clock = new FakeClock()
       const live = new FakeAfs(clock)
       const fenced = new FakeAfs(clock)
@@ -25,7 +27,7 @@ describe('T3 frozen AFS recovery contract gap (not ResourceManager acceptance)',
       const livePending = live.execute(operation)
       const fencedPending = fenced.execute(operation)
       // This control is deliberately outside AfsPort. A restarted manager cannot call it.
-      fenced.invalidateOperation(operation.op_id)
+      fenced.invalidateOperation(operation)
       const observation = {
         external_id: operation.external_id,
         mode,
@@ -38,6 +40,11 @@ describe('T3 frozen AFS recovery contract gap (not ResourceManager acceptance)',
       const livePort: AfsPort = live
       const fencedPort: AfsPort = fenced
       expect(await livePort.probe(operation)).toEqual(await fencedPort.probe(operation))
+      expect(await live.restart().verifyOperation(operation)).toMatchObject({ outcome: 'unknown' })
+      expect(await fenced.restart().verifyOperation(operation)).toMatchObject({
+        outcome: 'invalidated',
+        operation,
+      })
       // Release both old invocations to demonstrate the difference hidden by probe.
       liveGate.resolve()
       fencedGate.resolve()
@@ -58,6 +65,7 @@ describe('T3 frozen AFS recovery contract gap (not ResourceManager acceptance)',
     expect(await afs.execute({ ...operation, op_id: 'new-seal', operation: 'seal' })).toMatchObject(
       { outcome: 'confirmed', observation: { mode: 'read_only' } },
     )
+    expect(await afs.verifyOperation(operation)).toMatchObject({ outcome: 'unknown' })
     gate.resolve()
     await pending
     expect((await afs.probe(operation)).mode).toBe('read_write')

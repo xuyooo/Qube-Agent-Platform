@@ -22,6 +22,8 @@ import { createApiMock, sevenStateClient } from '../mocks/api.js'
 import { detailFixture, epoch, runFixture, taskFixture } from '../mocks/fixtures.js'
 
 const operation: AfsOperation = {
+  owner_id: 'owner-1',
+  op_attempt: 1,
   task_id: 'task-1',
   resource_id: 'resource-1',
   workspace_id: 'workspace-1',
@@ -114,7 +116,7 @@ it('explicit operation invalidation prevents late mount; permission revocation i
   const afs = new FakeAfs()
   const gate = afs.hold('mount-old')
   const pending = afs.execute(operation)
-  afs.invalidateOperation('mount-old')
+  afs.invalidateOperation(operation)
   gate.resolve()
   expect(await pending).toMatchObject({ outcome: 'rejected', definitely_not_applied: true })
   afs.revokePermission('resource-1')

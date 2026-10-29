@@ -1,8 +1,8 @@
 # 多 Agent 并行开发任务板
 
-> 2026-10-28 当前修订：**3.2.2-draft**，仅新增执行身份恢复契约，详见 [08 决策](08-execution-prepare-amendment.md)。复用 F0 为唯一修复 owner；T2 仍 incomplete，修复集成后恢复原 T2，不启动 T3。先串行编码、后统一环境验收及原安全门禁保持不变，调度以 08 决策及 07 文末规则为准。
+> 2026-10-29 当前修订：**3.2.3-draft**，AFS 旧操作证据与产物校验见 [09](09-afs-evidence-amendment.md)。T2 已完成编码并集成 cdaec4b；T3 仍 incomplete。本次仅 F0 契约修复运行，集成后恢复原 T3，不推进 T4；先串行编码后统一验收与发布门禁保持不变。
 
-版本：3.2.2-draft · 日期：2026-10-28。已有 8 个 task 下发；当前按用户要求串行推进，仅 F0 获准继续，其他 task 等待。任务衔接见 [版本与接手规则](06-plan-handoff.md)。本文支持多模型并行，但波次不是自动唤醒授权。
+版本：3.2.3-draft · 日期：2026-10-29。已有 8 个 task 下发；当前按用户要求串行推进，仅 F0 获准继续，其他 task 等待。任务衔接见 [版本与接手规则](06-plan-handoff.md)。本文支持多模型并行，但波次不是自动唤醒授权。
 
 ## 1. 派发规则
 
@@ -122,3 +122,12 @@ done 仅表示本 WP 的代码验收完成；上线状态单列。产品演示�
 F0 还要核对各包既有 lint 配置，对修改范围执行 Biome；不为通过本次检查做无关格式化或升级依赖。报告必须注明 base/head SHA、命令、通过/失败数量、fake/真实 PG/真实 runtime/真实 AFS 分类，保留失败种子和未覆盖项。
 
 D1 已交付独立数据库测试配置，默认插件 npm test 不发现 server/db 下用例。最终门禁须显式执行（目录 plugins/teamwork）：npm exec -- vitest run --config server/db/vitest.config.mts server/db/repos.pg.test.ts（需要 TEST_DATABASE_URL）；无需 PG 的 tx.test.ts/queue.test.ts 也用同一配置显式运行。用例发现成功不能算真实 PG 通过。T1 测试使用 test/commands/**，沿现有默认发现规则，不复制新 runner 或修改 F1 共享目录。
+
+## 3.2.3-draft 新增真实 AFS 产品工作包
+
+| 包 / owner | 精确允许路径与交付 | 依赖 | 串行位置与完成标准 |
+|---|---|---|---|
+| A0 / 外部 AFS 维护者（INT 负责获取源码与派发） | 独立 AFS controller/FUSE 仓库的持久 tombstone/最终应用 fence/不可变 snapshot 与受认证证据读取实现；本仓只交付 `docs/teamwork-next/reports/A0-coding-handoff.md`，不得假称本仓有外部源码。外部仓库/源文件路径目前未知，INT 获得后必须在派发前登记精确路径；未登记则 A0 blocked | 09；外部源码、存储引擎与发布权限 | Q2 后、A1 前。提供固定源码 commit、协议与镜像 digest、重启/迟到/恢复权限/旧句柄与所有写别名测试；不是仅部署现有镜像 |
+| A1 / 平台 AFS adapter owner（独立单一 coding 包） | NEW `control-plane/src/services/teamwork-afs/{index,evidence,artifacts,transport}.ts` 及同名 `.test.ts`；MODIFY `control-plane/proto/afs.proto`、`env-runner-k8s/proto/afs.proto`、`env-runner-k8s/src/afs-control.ts`；NEW `env-runner-k8s/src/afs-evidence-control.ts` 及 `.test.ts`；MODIFY `control-plane/src/teamwork-assembly.ts`（I1b 后）、`control-plane/test/teamwork/real-app.ts`；NEW `control-plane/test/teamwork/afs/**`、`docs/teamwork-next/reports/A1-coding-handoff.md` | 09、A0 已实现协议及镜像、T3、R1/R2/R3、I1b、Q2 | A0 后、X 候选前。完整实现 AfsPort 托管 mutation/只读失效验证/快照 fresh 文件校验及内置/BYOI 路由；受认证传输、持久绑定关联与错误 fail-closed；共享契约及专属测试通过。不能留下 always-unknown 占位当完成 |
+
+本表同时是 NEW/MODIFY 归属清单。A0 外部源码路径未知是明确阻断，当前修复不伪造路径、不实现外部服务。A1 不得把既有无 op_id 的 legacy Mount 当托管写入 fallback。X 继承 A1 装配，须另在既有发布授权内钉住通过验收的 A0 镜像及凭据供应；Q3 只验证，不能补 A0/A1 产品代码。最终顺序 Q2→A0→A1→X 候选→Q3/G4→获授权后切换；缺任一实现不得发布。旧表的 X/Q3 依赖在此加严，I1b 的假 AFS 阶段不代表 A1 完成。

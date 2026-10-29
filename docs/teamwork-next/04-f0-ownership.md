@@ -1,6 +1,6 @@
 # F0 基线、冻结边界与路径归属
 
-> 2026-10-28 当前修订：**3.2.2-draft**，仅新增执行身份恢复契约，详见 [08 决策](08-execution-prepare-amendment.md)。复用 F0 为唯一修复 owner；T2 仍 incomplete，修复集成后恢复原 T2，不启动 T3。先串行编码、后统一环境验收及原安全门禁保持不变，调度以 08 决策及 07 文末规则为准。
+> 2026-10-29 当前修订：**3.2.3-draft**，AFS 旧操作证据与产物校验见 [09](09-afs-evidence-amendment.md)。T2 已完成编码并集成 cdaec4b；T3 仍 incomplete。本次仅 F0 契约修复运行，集成后恢复原 T3，不推进 T4；先串行编码后统一验收与发布门禁保持不变。
 
 核对日期：2026-10-25。F0 基线为启动时本地 `origin/main` 与本 worktree HEAD：`3a0540eb35614ed4e2951a524052753a4dff15fc`。未 fetch，不声称远端最新；另一本地 `main` 当前为 `0758e7e42782da045b3c59e1a7cdeb915e4a6224`，不能将两个引用混写。当前基线最高迁移为 `148_agent_calls.sql`，本地 main 最高为 147。原 checkout `C:/workspace/agent-platform` 只读，四份方案复制到本 worktree。
 
@@ -122,6 +122,15 @@ Docker 不可用时镜像构建与最终镜像 smoke 必须保持待验收，不
 
 F0 新增（NEW）control-plane/src/services/db/migrations.ts、migrations.test.ts；修改（MODIFY）control-plane/src/services/db/pool.ts，按 02 §12 提取无全局连接副作用的 runMigrations，生产 initDb 保留入口与迁移语义。test/teamwork/README.md 需列 CREATEDB 与 CREATE EXTENSION pgcrypto 等实际权限。03 的 F0 完成标准包含真实 PG harness smoke；只添加命令不能算通过。
 
-## 3.2.2-draft 单一契约修复路径例外
+## 3.2.3-draft 单一契约修复路径例外
 
 仅本次 F0 owner 可修改 08 逐项列出的公共 managed-execution、F1 FakeExecution/共享契约/直接消费者测试、消费编译 fixture，以及 T2 contract-gap.test.ts。此授权不移交 F1/T1/T2 的长期归属，不扩张至 P1 真 Core 或 T2 六方法。恢复派发须引用本修复已集成 head 与 08；真实持久化、Session claim、并发 fence 的验收仍归 P1。
+
+## 3.2.3-draft 新增真实 AFS 产品工作包
+
+| 包 / owner | 精确允许路径与交付 | 依赖 | 串行位置与完成标准 |
+|---|---|---|---|
+| A0 / 外部 AFS 维护者（INT 负责获取源码与派发） | 独立 AFS controller/FUSE 仓库的持久 tombstone/最终应用 fence/不可变 snapshot 与受认证证据读取实现；本仓只交付 `docs/teamwork-next/reports/A0-coding-handoff.md`，不得假称本仓有外部源码。外部仓库/源文件路径目前未知，INT 获得后必须在派发前登记精确路径；未登记则 A0 blocked | 09；外部源码、存储引擎与发布权限 | Q2 后、A1 前。提供固定源码 commit、协议与镜像 digest、重启/迟到/恢复权限/旧句柄与所有写别名测试；不是仅部署现有镜像 |
+| A1 / 平台 AFS adapter owner（独立单一 coding 包） | NEW `control-plane/src/services/teamwork-afs/{index,evidence,artifacts,transport}.ts` 及同名 `.test.ts`；MODIFY `control-plane/proto/afs.proto`、`env-runner-k8s/proto/afs.proto`、`env-runner-k8s/src/afs-control.ts`；NEW `env-runner-k8s/src/afs-evidence-control.ts` 及 `.test.ts`；MODIFY `control-plane/src/teamwork-assembly.ts`（I1b 后）、`control-plane/test/teamwork/real-app.ts`；NEW `control-plane/test/teamwork/afs/**`、`docs/teamwork-next/reports/A1-coding-handoff.md` | 09、A0 已实现协议及镜像、T3、R1/R2/R3、I1b、Q2 | A0 后、X 候选前。完整实现 AfsPort 托管 mutation/只读失效验证/快照 fresh 文件校验及内置/BYOI 路由；受认证传输、持久绑定关联与错误 fail-closed；共享契约及专属测试通过。不能留下 always-unknown 占位当完成 |
+
+本表同时是 NEW/MODIFY 归属清单。A0 外部源码路径未知是明确阻断，当前修复不伪造路径、不实现外部服务。A1 不得把既有无 op_id 的 legacy Mount 当托管写入 fallback。X 继承 A1 装配，须另在既有发布授权内钉住通过验收的 A0 镜像及凭据供应；Q3 只验证，不能补 A0/A1 产品代码。最终顺序 Q2→A0→A1→X 候选→Q3/G4→获授权后切换；缺任一实现不得发布。旧表的 X/Q3 依赖在此加严，I1b 的假 AFS 阶段不代表 A1 完成。
