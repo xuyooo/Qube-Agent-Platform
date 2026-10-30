@@ -96,3 +96,128 @@ Task 整体状态、Run 投影、lifecycle guard 仍分别归 T1/T2/T5/T6；reso
 Claude 最终对修复后完整实现 head 验证行锁/CAS/事务队列、崩溃恢复、真实 AFS 权威证据、产物重算、R0 观察边界和跨包装配；当前复现报告不能替代这些检查。
 
 本次无未解决的权限阻断；未启动子 Agent/其它 task，未 push/PR/main 合并/部署。报告提交后停止代码工作并仅向主对话上报一次，主对话确认 idle 后先处理契约修复，不能将 T3 标 complete/done。
+
+---
+
+## 2026-10-30：3.2.3 基线上的实际 T3 实现（当前交付）
+
+上文保留 2026-10-29 的历史契约阻断。公共修复已集成，本节取代历史状态作为当前交付结论。
+
+- coding_status: **complete**；状态 **in_review**。
+- acceptance_status: **pending_review / pending_environment**；不是 done 或生产可用。
+- WP/task：T3 / `01a18623-f186-7911-a3e8-6eab6bc1583d`。
+- worktree/branch：沿用本报告的 22a1 / `codex/teamwork-t3`。
+- 本次 base：`92b6282776175938aa857e8d9c98cbdc1fff6321`。
+- plan/contract：3.2.3-draft，`c18401bc3f36ed1d6f06782acc225164cdabccd2`；09 与 AFS-evidence-contract-handoff 随 base 纳入。
+- code_head：`e90d27712572acc629dcae383081fcd8a3bacbcc`。
+- 最终 head 为本追加报告的后继提交，在一次性上报中提供完整 SHA，避免自引用。
+- T2 code `36c9dde` / 交付 `cdaec4b`，T1/D1/R0/F1/F2 及 prepare 修复均已在 base；编码集成不等于独立环境验收。
+
+2026-10-29 已从干净 cfb9354 ff-only 到本次 base；首次写 storage.ts 被自动审批服务用量上限拦截，未执行、未绕过或循环重试。
+2026-10-30 用户恢复后重查工作区干净及 HEAD，并读 09/交接/实际 ports/schema/FakeAfs 后继续。
+没有再申请公共契约修订，没有修改公共 ports/schema/fake、T1/T2/D1、Core/Runtime/AFS adapter 或 member.ts。
+没有子 Agent、并发工作包、push/PR/main 合并/部署或更新 integration ref。
+
+### 工厂与实现文件
+
+新增 `plugins/teamwork/server/resources/index.ts`，导出
+`createResourceManager({repos,queue,clock,afs,ownerId,timeoutMs?})`，实现冻结的七个方法；另导出
+`resourceRoot(ownerId,taskId)` 与 `resourceRunPath(root,runId)` 供 T4 使用。
+
+| 文件（server/resources 下） | 职责 |
+|---|---|
+| index.ts | prepare/operate/restore/release/probe/seal 编排、发送决定、外部调用、失效证据及结果 CAS |
+| storage.ts | 可信 owner/资源/路径绑定、单调 op_attempt、不可变内部记录、资源 CAS、同事务事件与队列、租约及调用时间上限 |
+| review.ts | 完整 submission/artifact/Run 关联、持久 review/snapshot、fresh 验证及结果关联、T1 两阶段验收衔接 |
+| resources.contract.ts / resources.test.ts | 37 项共享业务测试，使用已有 F1 repos/queue/clock/AFS，包含实际 T1 StateMachine accept |
+| resources.pg.test.ts | 同一 37 项套件接 D1/F0 真 PG harness，另加 2 项双连接/真实队列事务测试 |
+| run-pg.mjs / vitest.config.mts | 明确 PG 环境入口和局部发现/超时配置 |
+| README.md | 工厂前置、单协调员布局、恢复规则、T4/T5/I1a 调用及验收命令 |
+
+本次代码提交共 9 文件；原 contract-gap.test.ts 四项修复回归保持不变。未修改全局 runner 或生产注册。
+
+### 输入来源、布局与职责边界
+
+ownerId 来自可信 Host 认证或持久 job scope，固定在工厂闭包，不读取可变共享 owner 或客户端声明。
+ReviewInput/operate Actor 是装配层已验证的主体；不能将 raw HTTP body 作为 actor。T4 通过 T1 保存提交，worker 使用可信 owner 主体封存。
+Task.coordinator_id 是 T1 start 已授权的 workspace，T5 必须在 claim 活动 Run **之前** prepare；queued/unknown 同样阻止资源 mutation。
+
+首版一个当前 `type=mount` Resource 同时拥有其新建 AFS 对象 external_id 和协调员 workspace 挂载：create→mount→seal，释放为 unmount→revoke，恢复为新世代 mount。
+不为同一对象建立两条独立可写状态的 share/mount 记录。多 workspace/member 资源明确拒绝，由 M2 扩展，不在 T3 偷做成员编排。
+挂载根为 `/mnt/afs/tw-<SHA256([ownerId,taskId])的前32位hex>`；Run 输出为根下 `runs/<SHA256(runId)>/<file>`。
+T4 必须使用导出 helper；实际物理对象、租户及 symlink/别名隔离仍由可信 A1/provider 验证，不能仅依赖路径语法。
+
+本包只写 Resource、内部命令、资源事件和唤醒队列，不修改 Task 整体状态/资源汇总或 Run 执行字段。
+T5 基于返回资源计算汇总并按 Task 锁/version 更新；T2 保持唯一 Run 执行投影，T6 仍为 lifecycle guard。
+Settings→Task 锁序用于发送/admission；其余组合写先锁同一个 owner Task，所有 Tx 操作逐个 await。
+禁止在普通 in_review 或 done 上 restore/release；pause/cancel/已 cancelled 才能释放，done 的交付保留。
+
+### 持久恢复与安全结果
+
+每个新 op_id 使用 UUID 和旧 op_attempt+1，范围上限 2147483647；永不重置或复用。
+既有 CommandRecord scope `teamwork:resource:<resource-id>` 中冻结完整 operation（含原 path/external_id）、sent 决定、confirmed/invalidated/not-sent、review、snapshot 和 verification 审计。
+操作意图、资源 version/op_id CAS、事件与 queue 同事务；原 create 的 external_id=null 不被后续赋值改写。
+这些记录不能沿用用户请求的短 TTL 清理；没有内存 Map 恢复状态、兼容旧协议或第二份业务状态机。
+
+外部 execute/probe/verifyOperation/verifyArtifacts 均在事务外；默认 30 秒调用上限与持久租约（测试可注入 timeoutMs）。
+发送决定提交后只发一次；即使在实际 I/O 前崩溃也不自动重发。未提交发送的 intent 可按原载荷恢复，取消则本地证明 not-sent。
+ACK 丢失、超时、异常、单次 rejected、错绑定/非法响应均保留 uncertain；迟到响应不覆盖新 CAS 状态。
+资源操作并发落后只读取当前状态，不重试旧 mutation。
+
+probe 只有在完整绑定的永久 invalidation 回执加 fresh 可信观察均成立时才解除旧占位；结果为 failed/blocked，要求新操作建立目标状态，绝不把失效当作已 mount/seal/revoke。
+人工 resolved/reference、当前 ro/absent、租约到期、新拒绝都不够。管理侧必须先产生权威证据；T3 不在 verify 中自动 fence。
+create 若 ACK 丢失且无法从可信观察找回 external_id，保留 uncertain 供管理调查。实现选择保守占位，不用租约接手制造重复 create/孤儿，因此自身没有需要回收的自动 create 孤儿路径。
+当前观察只能反映模式；释放必须有已确认 revoke（或从未发送、无外部对象的本地证明），不会把单次 absent 当产物不可达。
+证据/观察时间要求在本次注入 Clock 调用区间，过期/未来结果保守失败；A1 需兑现可信 fresh 来源和可比较时间。
+
+### review、T1/T4/T5/I1a 消费
+
+seal 在发送前持久冻结完整 Submission 和 Artifact 清单，校验当前 succeeded coordinator Run、无新 attempt/活动执行、必需工作完成、Run 专属路径、完整 manifest 集合。
+verify 每次 fresh probe + verifyArtifacts，校验 operation 所有字段、run/submitted_at/digest/source/snapshot 和时间，不相信 DB sealed/checksum 或 probe.digest。
+成功后第一次持久固定 snapshot_id；即便同 digest 的新 snapshot 也不能替换旧绑定。验证前后重读 Task/Resource/Run/manifest，竞争变化不返回 ready。
+成功 verify 不递增 Task/Resource 版本，以兼容 T1 的准备快照→外部验证→Task/Resource CAS；已有实际 T1 accept 集成测试通过。
+对未来写入的保护依赖冻结契约要求的不可变 snapshot，不能由两次观察或本地版本取代。
+
+T4 使用公共 afsArtifactManifest 与 SHA-256 生成提交 digest；稳定资源身份和持久 artifacts 在提交前可知，后置 seal op_id/attempt 不进入 manifest 摘要。
+T5 在 seal ready 后重查并推进 in_review；控制意图优先、补扫 pending/uncertain/结果、Task 汇总与状态仍由 T5 实现。
+I1a 直接注入本工厂与新冻结 FakeAfs；certifyArtifacts/invalidateOperation/setFile 仅为测试控制，不能成为生产装配的私有接口。
+A0/A1 是后续明确缺失的产品实现，不是本包接口阻断，也不只是 pending_environment；本包没有宣称可生产部署。
+
+### 本次实际自检
+
+目录 `plugins/teamwork`，使用既有锁文件依赖；CP harness 依赖缺失后执行 `npm ci --prefix control-plane --ignore-scripts --no-audit --no-fund`，没有改依赖声明/锁文件。
+
+| 命令 | 最终实际结果 |
+|---|---|
+| npm exec -- vitest run --config server/resources/vitest.config.mts | **2 文件、41 passed；1 文件、39 skipped**。41=37 资源业务 + 4 既有修复回归；39=37 共享 PG + 2 PG 专属 |
+| npm exec -- vitest list --config server/resources/vitest.config.mts | 实际列出 41 项可运行测试；缺环境 skip 的 PG 不在 list 输出，未冒充其已执行 |
+| npm run typecheck | 通过，包含新增生产代码和真实 PG 测试类型 |
+| npm exec -- biome check server/resources | 10 源码/配置/脚本文件通过，无修改；此前 --write 应用格式 |
+| npm run check:imports | 公共 54 源文件、DB 29 节点和 8 正反检查通过 |
+| npm run build | 最终类型构建通过，不代表生产装配/镜像通过 |
+| node server/resources/run-pg.mjs | **退出 1**，明确 TEST_DATABASE_URL 缺失，PG 未运行 |
+| git diff --cached --check | 代码提交前通过 |
+
+最初一次 tsc 误在仓库根执行，npm exec 选到了非 TypeScript 的 tsc 包并失败；改在插件目录使用已锁定 TypeScript 后通过。
+没有因此修改仓库依赖或锁文件，也未将失败隐去。没有重复无关全仓测试/环境门禁。
+
+37 项覆盖幂等、并发 prepare、授权/路径、序号耗尽、挂起/迟到/重启、发送结果回滚、取消前未发送、权威证据与错绑定、观察漂移、只读传播、fresh 内容变化/不安全路径、快照替换、旧 Run、重复 seal/verify、恢复释放竞争、事务回滚、Task/Resource 验证竞争、T1 实际 accept。
+共享 fake 测试不证明真实 PostgreSQL 行锁或 AFS 持久化安全。
+
+### Claude 最终环境验收
+
+**TEST_DATABASE_URL 缺失，真实 PG 执行数 0。** 提供专用 PostgreSQL 13+、CREATEDB、pgcrypto 环境后，在插件目录执行：
+
+```text
+node server/resources/run-pg.mjs
+```
+
+预期实际运行 39 项。每例复用 F0 createTestDatabase 创建随机隔离库，并按库名/OID/owner 验证后清理；没有清表/清队列或迁移输入 URL 的既有数据库，没有 PGlite。
+双连接用例通过 pg_blocking_pids 观察真实 Task 等待；另一连接确认未提交 Resource/Command/Event/pg-boss job 不可见。
+另有真实 pg-boss 入队后的回滚检查；尚未运行，不将源码准备视为通过。
+
+独立 review 重点：单协调员资源布局与 T4 路径、可信 owner 装配、发送决定崩溃窗口、证据关联与时间假设、保守 create 恢复、内部记录保留、T1 CAS、lease/未知占位及竞争结果。
+待 A0/A1 实现后再验证真实永久失效/所有迟到 worker、撤权恢复、对象/物理路径绑定、不可变 snapshot、别名/打开句柄、安全字节读取与 BYOI 认证。
+真实 Runtime/AFS、统一 Q1 属性测试、跨包装配、Docker/Web、G0～G5/发布仍未完成。本交付不能替代这些门禁。
+
+代码与本追加报告提交后停止编辑；依据已核验的人类跨会话授权仅向主对话上报一次，并立即结束。由主对话确认 idle、核对并集成后推进 T4，本任务不自行派发。
