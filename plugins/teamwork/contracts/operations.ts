@@ -33,6 +33,9 @@ export const ContextSchema = z.strictObject({
   output_path: z.string().min(1),
 })
 export type ContextInput = z.infer<typeof ContextInputSchema>
+/** Owner-scoped pre-prepare read; session/execution identities need not exist yet. */
+export const InitialContextInputSchema = z.strictObject({ task_id: IdSchema, run_id: IdSchema })
+export type InitialContextInput = z.infer<typeof InitialContextInputSchema>
 export type Context = z.infer<typeof ContextSchema>
 export const ResourceOperationInputSchema = z.strictObject({
   task_id: IdSchema,

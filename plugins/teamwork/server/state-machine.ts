@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import { isDeepStrictEqual } from 'node:util'
 import * as C from '../contracts/index.js'
+import { createAgentCommands } from './agent-commands.js'
 import { authorize, checkVersion, fail } from './authz.js'
 import type {
   Clock,
@@ -56,6 +57,9 @@ export function createStateMachine(deps: StateDependencies) {
   >()
   async function allowedCommands(tx: C.Tx, task: C.Task, actor: C.Actor): Promise<C.CommandName[]> {
     authorize({ actor, ownerId: task.owner_id })
+    return eligibleCommands(tx, task)
+  }
+  async function eligibleCommands(tx: C.Tx, task: C.Task): Promise<C.CommandName[]> {
     if (terminal(task)) return []
     const allowed: C.CommandName[] = ['set_priority', 'cancel']
     const active = await repos.activeRuns(tx, task.id)
@@ -173,10 +177,20 @@ export function createStateMachine(deps: StateDependencies) {
     receipt?: ReviewReceipt,
   ): Promise<C.CommandResponse> {
     authorize({ actor, ownerId: original.owner_id })
+    return transition(tx, original, command, actor, receipt)
+  }
+  // Never exported: only the owner wrapper or fully validating agent transaction calls this.
+  async function transition(
+    tx: C.Tx,
+    original: C.Task,
+    command: C.TaskCommand,
+    actor: C.Actor,
+    receipt?: ReviewReceipt,
+  ): Promise<C.CommandResponse> {
     checkVersion(original, command.expected_version)
     if (
       command.command !== 'accept' &&
-      !(await allowedCommands(tx, original, actor)).includes(command.command)
+      !(await eligibleCommands(tx, original)).includes(command.command)
     )
       fail('invalid_transition', 'Command is not allowed in this state')
     const task = structuredClone(original)
@@ -443,7 +457,15 @@ export function createStateMachine(deps: StateDependencies) {
       version: task.version,
     }
   }
-  return { apply, allowedCommands, reviewSnapshot, verifyReview } satisfies StateMachine &
-    Record<string, unknown>
+  const agentCommands = createAgentCommands({ repos, queue, clock }, (tx, task, command, actor) =>
+    transition(tx, task, command, actor),
+  )
+  return {
+    apply,
+    allowedCommands,
+    reviewSnapshot,
+    verifyReview,
+    agentCommands,
+  } satisfies StateMachine & Record<string, unknown>
 }
 export type TaskStateMachine = ReturnType<typeof createStateMachine>

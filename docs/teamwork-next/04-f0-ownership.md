@@ -1,6 +1,14 @@
 # F0 基线、冻结边界与路径归属
 
-> 2026-10-29 当前修订：**3.2.3-draft**，AFS 旧操作证据与产物校验见 [09](09-afs-evidence-amendment.md)。T2 已完成编码并集成 cdaec4b；T3 仍 incomplete。本次仅 F0 契约修复运行，集成后恢复原 T3，不推进 T4；先串行编码后统一验收与发布门禁保持不变。
+## 3.2.4-draft 本次路径例外及后续归属
+
+本次 T1 可修改 `plugins/teamwork/server/{commands,state-machine,authz}.ts`，新增 `server/agent-commands.ts`；修改公共 `server/ports.ts`、`contracts/{tools,operations}.ts` 及直接依赖测试；新增 `test/commands/agent*`，更新 `test/commands/run-pg.mjs` 和 `test/context-tools/contract-gap.test.ts`。文档只改 README、02/03/04/06/07，新增 10 和 `reports/T1-agent-submission-handoff.md`。历史报告与 08/09 保留。
+
+后续 T4 独占 `plugins/teamwork/server/{context,templates,tools,scope-resolver}.ts`、`templates/**`、`test/context-tools/**`：实现 InitialContextBuilder、认证 ContextBuilder 及 register_artifact 工具包装，消费 T1 AgentCommands，不私增身份绕过。T5/I1a 负责 buildInput 装配。具体 API/事务边界见 [10](10-agent-submission-amendment.md)。
+
+本次不得修改 T2/T3/D1/Core MCP wire/migrations。已复现 T2 误中断提交 turn；所需 `server/run-lifecycle/index.ts` 及该目录测试改动必须由 INT 另行授权原 T2。A0/A1 路径和产品实现责任仍按 09，不合并成环境准备事项。
+
+> 2026-10-31 当前修订：**3.2.4-draft**，Agent 提交、产物登记及初始上下文边界见 [10](10-agent-submission-amendment.md)。基线 9e132e2 已含 T2/T3 编码；T4 缺口证据 b3ba186 已纳入。本次仅 T1 修复运行；已复现 T2 在提交验收后误中断当前 turn 的跨包阻断，修复闭环仍 incomplete。INT 处理后再恢复原 T4，禁止自动推进 T5；统一验收与发布门禁不变。
 
 核对日期：2026-10-25。F0 基线为启动时本地 `origin/main` 与本 worktree HEAD：`3a0540eb35614ed4e2951a524052753a4dff15fc`。未 fetch，不声称远端最新；另一本地 `main` 当前为 `0758e7e42782da045b3c59e1a7cdeb915e4a6224`，不能将两个引用混写。当前基线最高迁移为 `148_agent_calls.sql`，本地 main 最高为 147。原 checkout `C:/workspace/agent-platform` 只读，四份方案复制到本 worktree。
 

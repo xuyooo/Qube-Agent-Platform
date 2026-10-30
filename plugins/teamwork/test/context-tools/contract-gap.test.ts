@@ -1,9 +1,10 @@
 import { describe, expect, it } from 'vitest'
 import { ReportInputSchema, SubmitReviewInputSchema } from '../../contracts/index.js'
+import { agentContext } from '../commands/agent.contract.js'
 import { principal, setup } from '../commands/support.js'
 import { epoch, runFixture, taskFixture } from '../mocks/fixtures.js'
 
-// These tests document a missing integration seam, not completed T4 tools.
+// Regression for the repaired T1 seam; this does not implement T4 tools.
 // Keep the owner-only HTTP boundary; do not fix this by impersonating an owner.
 const agent = { id: 'session-1', kind: 'agent' as const }
 const submission = {
@@ -47,7 +48,13 @@ async function seeded() {
   return h
 }
 
-describe('T4 integration gap at the T1 submission boundary', () => {
+describe('T4 integration regression at the T1 submission boundary', () => {
+  it('accepts the Host-authenticated agent through the dedicated transaction entry', async () => {
+    const h = await seeded()
+    await expect(
+      h.machine.agentCommands.submitReview(agentContext, toolInput),
+    ).resolves.toMatchObject({ status: 'accepted', version: 1 })
+  })
   it('owner command succeeds for the same valid persisted run and binding', async () => {
     const h = await seeded()
     await expect(h.service.commands(principal, 'task-1', command)).resolves.toMatchObject({

@@ -1,11 +1,29 @@
 import { z } from 'zod'
-import { IdSchema, RunRefSchema, SubmissionSchema, VersionSchema, WorkItemSchema } from './model.js'
+import {
+  ArtifactSchema,
+  IdSchema,
+  RunRefSchema,
+  SubmissionSchema,
+  VersionSchema,
+  WorkItemSchema,
+} from './model.js'
 import { ContextSchema } from './operations.js'
 
 const write = { run_ref: RunRefSchema, request_id: IdSchema, expected_version: VersionSchema }
 export const GetContextInputSchema = z.strictObject({ run_ref: RunRefSchema })
 export const ReportInputSchema = z.strictObject({ ...write, result: SubmissionSchema })
 export const SubmitReviewInputSchema = ReportInputSchema
+/** Declared metadata, not trusted byte verification. Identity/path root/time are server-owned. */
+export const RegisterArtifactInputSchema = z.strictObject({
+  ...write,
+  relative_path: z
+    .string()
+    .regex(/^(?:[A-Za-z0-9._-]+\/)*[A-Za-z0-9._-]+$/)
+    .refine((path) => path.split('/').every((part) => part !== '.' && part !== '..')),
+  checksum: ArtifactSchema.shape.checksum,
+  size_bytes: ArtifactSchema.shape.size_bytes,
+  media_type: ArtifactSchema.shape.media_type,
+})
 export const PlannedItemSchema = z.strictObject({
   id: IdSchema,
   assignee_id: IdSchema,
@@ -40,6 +58,11 @@ export const ToolWriteOutcomeSchema = z.strictObject({
 export const PlanItemsOutcomeSchema = ToolWriteOutcomeSchema.extend({
   items: z.array(WorkItemSchema),
 })
+export const RegisterArtifactOutcomeSchema = ToolWriteOutcomeSchema.extend({
+  artifact: ArtifactSchema,
+})
+export type RegisterArtifactInput = z.infer<typeof RegisterArtifactInputSchema>
+export type RegisterArtifactOutcome = z.infer<typeof RegisterArtifactOutcomeSchema>
 export const GetContextOutcomeSchema = ContextSchema
 export type GetContextInput = z.infer<typeof GetContextInputSchema>
 export type ReportInput = z.infer<typeof ReportInputSchema>

@@ -1,4 +1,5 @@
 import type { ManagedExecution } from '../../../internal/types/managed-execution.js'
+import type { McpSessionContext } from '../../../internal/types/plugin-extensions.js'
 import type {
   Actor,
   AfsArtifactVerificationInput,
@@ -16,6 +17,7 @@ import type {
   ContextInput,
   Event,
   GuardOutcome,
+  InitialContextInput,
   InputRecord,
   Page,
   PageQuery,
@@ -36,6 +38,12 @@ import type {
   WithTx,
   WorkItem,
 } from '../contracts/index.js'
+import type {
+  RegisterArtifactInput,
+  RegisterArtifactOutcome,
+  ReportInput,
+  SubmitReviewInput,
+} from '../contracts/tools.js'
 
 export type { ExecutionPort } from '../../../internal/types/managed-execution.js'
 export type {
@@ -108,6 +116,15 @@ export interface Clock {
 export interface StateMachine {
   apply(tx: Tx, task: Task, command: TaskCommand, actor: Actor): Promise<CommandResponse>
 }
+/** Context is supplied by authenticated Host, never tool JSON. Owns Settings -> Task Tx. */
+export interface AgentCommands {
+  report(context: McpSessionContext, input: ReportInput): Promise<CommandResponse>
+  submitReview(context: McpSessionContext, input: SubmitReviewInput): Promise<CommandResponse>
+  registerArtifact(
+    context: McpSessionContext,
+    input: RegisterArtifactInput,
+  ): Promise<RegisterArtifactOutcome>
+}
 export interface Reconciler {
   reconcile(job: ReconcileJob): Promise<ReconcileOutcome>
 }
@@ -122,6 +139,10 @@ export interface RunLifecycle {
 }
 export interface ContextBuilder {
   build(input: ContextInput): Promise<Context>
+}
+/** T4 factory captures the trusted job owner; no prepare, dispatch, or resource mutation. */
+export interface InitialContextBuilder {
+  buildInitial(input: InitialContextInput): Promise<Context>
 }
 export interface ResourceManager {
   prepare(taskId: string): Promise<ResourceOutcome>

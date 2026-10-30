@@ -1,4 +1,9 @@
+import {
+  type McpSessionContext,
+  McpSessionContextSchema,
+} from '../../../internal/types/plugin-extensions.js'
 import type { Actor, ApiError, Task, Tx } from '../contracts/index.js'
+import type { RunRef } from '../contracts/index.js'
 import type { Repos } from './ports.js'
 
 export class CommandError extends Error {
@@ -49,4 +54,69 @@ export async function ownedTask(
 }
 export function checkVersion(task: Task, expected: number): void {
   if (task.version !== expected) fail('version_conflict', 'Task version changed')
+}
+
+/** Rechecks Host-authenticated identity on every write, before idempotency lookup.
+ * Current release exposes coordinator writes only. No admin cross-owner shortcut.
+ */
+export async function agentTask(repos: Repos, tx: Tx, raw: McpSessionContext, ref: RunRef) {
+  const parsed = McpSessionContextSchema.safeParse(raw)
+  if (!parsed.success) fail('not_found', 'Managed turn not found')
+  const context = parsed.data
+  if (
+    context.ownership.turn_owner !== 'orchestrator' ||
+    !context.execution_id ||
+    context.principal.id !== context.ownership.owner.owner_id ||
+    context.session_id !== ref.session_id ||
+    context.ownership.owner.owner_ref !== ref.task_id
+  )
+    fail('not_found', 'Managed turn not found')
+  const settings = await repos.getSettings(tx, true)
+  const task = await repos.getTask(tx, ref.task_id, context.ownership.owner.owner_id, true)
+  if (!task) fail('not_found', 'Managed turn not found')
+  const run = await repos.getRun(tx, ref.run_id)
+  const binding = await repos.getSession(tx, context.session_id)
+  if (
+    !run ||
+    !binding ||
+    run.task_id !== task.id ||
+    binding.task_id !== task.id ||
+    binding.current_run_id !== run.id ||
+    binding.workspace_id !== context.workspace_id ||
+    context.workspace_id !== task.coordinator_id ||
+    binding.role !== 'coordinator' ||
+    run.kind !== 'coordinator' ||
+    run.work_item_id !== null ||
+    binding.work_item_id !== null ||
+    run.session_id !== context.session_id ||
+    run.execution_id !== context.execution_id ||
+    run.dispatch_epoch !== ref.dispatch_epoch
+  )
+    fail('not_found', 'Managed turn not found')
+  let cursor: string | undefined
+  do {
+    const page = await repos.runs(tx, task.id, { limit: 100, cursor })
+    if (
+      page.items.some(
+        (other) =>
+          other.work_item_id === null && other.id !== run.id && other.attempt >= run.attempt,
+      )
+    )
+      fail('not_found', 'Managed turn superseded')
+    cursor = page.next_cursor ?? undefined
+  } while (cursor)
+  if (
+    settings.lifecycle === 'disabled' ||
+    !['running', 'waiting_input'].includes(run.status) ||
+    !['in_progress', 'blocked'].includes(task.status) ||
+    run.pending_resolution
+  )
+    fail('invalid_transition', 'Managed turn cannot write')
+  const current = task.control_intent === 'none' && task.dispatch_epoch === ref.dispatch_epoch
+  const submitted =
+    task.control_intent === 'submit_review' &&
+    task.result_run_id === run.id &&
+    task.dispatch_epoch === ref.dispatch_epoch + 1
+  if (!current && !submitted) fail('invalid_transition', 'Managed turn control changed')
+  return { task, run, submitted, actor: { id: context.session_id, kind: 'agent' as const } }
 }

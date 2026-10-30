@@ -1,6 +1,12 @@
-# 3.2.3-draft 串行 coding 派发与 Claude 验证交接
+# 3.2.4-draft 串行 coding 派发与 Claude 验证交接
 
-> 2026-10-29 当前修订：**3.2.3-draft**，AFS 旧操作证据与产物校验见 [09](09-afs-evidence-amendment.md)。T2 已完成编码并集成 cdaec4b；T3 仍 incomplete。本次仅 F0 契约修复运行，集成后恢复原 T3，不推进 T4；先串行编码后统一验收与发布门禁保持不变。
+## 当前串行覆盖规则
+
+本次只执行 T1 修复，精确范围见 04/10。验收需验证真实 agent 审计、Settings→Task 锁、认证先于重放、终态/旧 attempt/改绑拒绝、自身提交 epoch+1 的原请求重放、HTTP 仍拒绝 agent、登记元数据不等于字节证明、真实 T1/T2/T3 正常链与文件篡改拒绝。
+
+`test/commands/agent-lifecycle.test.ts` 中竞态用例目前断言实际观察到的错误中断，用于证明跨包 blocker，不能把该用例通过写成产品已修好。INT 另行授权原 T2 后须改成期望无中断的回归，并覆盖异常回执、重复 dispatch、暂停取消仍中断。真实 PG 未运行记 skipped。T4 完整恢复后补初始 null Session/Execution、冻结模板和显式 register_artifact 的工厂级集成验证；本次不启动 T4/T5。A0/A1 未实现仍阻止真实 AFS 发布。
+
+> 2026-10-31 当前修订：**3.2.4-draft**，Agent 提交、产物登记及初始上下文边界见 [10](10-agent-submission-amendment.md)。基线 9e132e2 已含 T2/T3 编码；T4 缺口证据 b3ba186 已纳入。本次仅 T1 修复运行；已复现 T2 在提交验收后误中断当前 turn 的跨包阻断，修复闭环仍 incomplete。INT 处理后再恢复原 T4，禁止自动推进 T5；统一验收与发布门禁不变。
 
 本文件落实用户最新分工；3.2.2-draft 仅按 08 修订执行身份恢复契约及本包路径授权，原验收门禁保留。方案基准提交为 349a0aa5e6eda9d3cb8285dbe3ac13623d52526a；本清单随后的提交也是接手必读材料。当前执行以文末“当前调度覆盖规则”为准：F0 编码完成，本次仅派发 F1；前文逐包等待验收的调度安排已被用户变更。
 

@@ -7,10 +7,14 @@ if (!process.env.TEST_DATABASE_URL) {
 }
 const root = fileURLToPath(new URL('../../', import.meta.url))
 const cli = fileURLToPath(new URL('../../node_modules/vitest/vitest.mjs', import.meta.url))
-const result = spawnSync(process.execPath, [cli, 'run', 'test/commands/commands.pg.test.ts'], {
-  cwd: root,
-  env: process.env,
-  stdio: 'inherit',
-})
+const result = spawnSync(
+  process.execPath,
+  [cli, 'run', 'test/commands/commands.pg.test.ts', 'test/commands/agent.pg.test.ts'],
+  {
+    cwd: root,
+    env: process.env,
+    stdio: 'inherit',
+  },
+)
 if (result.error) throw result.error
 process.exit(result.status ?? 1)

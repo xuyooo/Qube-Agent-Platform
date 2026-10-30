@@ -1,8 +1,12 @@
 # 多 Agent 并行开发任务板
 
-> 2026-10-29 当前修订：**3.2.3-draft**，AFS 旧操作证据与产物校验见 [09](09-afs-evidence-amendment.md)。T2 已完成编码并集成 cdaec4b；T3 仍 incomplete。本次仅 F0 契约修复运行，集成后恢复原 T3，不推进 T4；先串行编码后统一验收与发布门禁保持不变。
+## 3.2.4-draft 当前任务衔接
 
-版本：3.2.3-draft · 日期：2026-10-29。已有 8 个 task 下发；当前按用户要求串行推进，仅 F0 获准继续，其他 task 等待。任务衔接见 [版本与接手规则](06-plan-handoff.md)。本文支持多模型并行，但波次不是自动唤醒授权。
+T1 本次交付 AgentCommands、登记 schema/事务实现、初始上下文 port 和修复回归，详见 [10](10-agent-submission-amendment.md)。T4 仍 incomplete，不将 T1 领域 API 等同于已注册 MCP 工具。INT 须先审查并串行授权 T2 处理 submit_review 与 dispatch ACK 竞态，再恢复原 T4 的 context/templates/tools/scope-resolver；T4 完整交接后才可决定 T5。A0/A1 仍是必需的缺失产品实现。后续角色表是归属说明，不是本次启动许可。
+
+> 2026-10-31 当前修订：**3.2.4-draft**，Agent 提交、产物登记及初始上下文边界见 [10](10-agent-submission-amendment.md)。基线 9e132e2 已含 T2/T3 编码；T4 缺口证据 b3ba186 已纳入。本次仅 T1 修复运行；已复现 T2 在提交验收后误中断当前 turn 的跨包阻断，修复闭环仍 incomplete。INT 处理后再恢复原 T4，禁止自动推进 T5；统一验收与发布门禁不变。
+
+版本：3.2.4-draft · 日期：2026-10-31。当前仅 T1 修复获准继续，其他 task 等待。INT 须先处理 10 中 T2 跨包阻断，再恢复原 T4；波次不是自动唤醒授权。任务衔接见 [版本与接手规则](06-plan-handoff.md)。
 
 ## 1. 派发规则
 

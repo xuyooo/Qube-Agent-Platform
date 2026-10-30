@@ -1,8 +1,12 @@
-# 3.2.3-draft 方案修订与接手规则
+# 3.2.4-draft 方案修订与接手规则
 
-> 2026-10-29 当前修订：**3.2.3-draft**，AFS 旧操作证据与产物校验见 [09](09-afs-evidence-amendment.md)。T2 已完成编码并集成 cdaec4b；T3 仍 incomplete。本次仅 F0 契约修复运行，集成后恢复原 T3，不推进 T4；先串行编码后统一验收与发布门禁保持不变。
+## 当前接手门槛
 
-版本：3.2.3-draft；日期：2026-10-29。本文与 README、02-contracts、03-parallel-plan 一起作为后续模型接手依据；修订方案不代表已完成产品实现。
+读取 [10](10-agent-submission-amendment.md) 和 [T1 修复交接](reports/T1-agent-submission-handoff.md)，以 9e132e2 + b3ba186 为修复前基线。T1 领域入口已实现但闭环被 T2 的误中断竞态阻塞；INT 审查本地提交并安排原 T2 修复后，重新统一 plan_commit 再恢复原 T4。禁止仅合入 schema 就宣布 T4 解阻。T4 必须实现显式产物登记工具、owner-scoped 初始渲染和认证会话上下文，复用 workflow_snapshot。05/08/09 与历史 handoff 不改写；T5/后继继续等待。
+
+> 2026-10-31 当前修订：**3.2.4-draft**，Agent 提交、产物登记及初始上下文边界见 [10](10-agent-submission-amendment.md)。基线 9e132e2 已含 T2/T3 编码；T4 缺口证据 b3ba186 已纳入。本次仅 T1 修复运行；已复现 T2 在提交验收后误中断当前 turn 的跨包阻断，修复闭环仍 incomplete。INT 处理后再恢复原 T4，禁止自动推进 T5；统一验收与发布门禁不变。
+
+版本：3.2.4-draft；日期：2026-10-31。本文与 README、02-contracts、03-parallel-plan、10 一起作为后续模型接手依据；修订方案不代表已完成产品实现。以页首当前状态覆盖下方历史修订的派发授权。
 
 ## 1. 本次决定
 

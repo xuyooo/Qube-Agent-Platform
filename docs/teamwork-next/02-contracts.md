@@ -1,8 +1,8 @@
 # 实施契约与验收边界
 
-> 2026-10-29 当前修订：**3.2.3-draft**，AFS 旧操作证据与产物校验见 [09](09-afs-evidence-amendment.md)。T2 已完成编码并集成 cdaec4b；T3 仍 incomplete。本次仅 F0 契约修复运行，集成后恢复原 T3，不推进 T4；先串行编码后统一验收与发布门禁保持不变。
+> 2026-10-31 当前修订：**3.2.4-draft**，Agent 提交、产物登记及初始上下文边界见 [10](10-agent-submission-amendment.md)。基线 9e132e2 已含 T2/T3 编码；T4 缺口证据 b3ba186 已纳入。本次仅 T1 修复运行；已复现 T2 在提交验收后误中断当前 turn 的跨包阻断，修复闭环仍 incomplete。INT 处理后再恢复原 T4，禁止自动推进 T5；统一验收与发布门禁不变。
 
-状态：3.2.3-draft 的设计契约。执行预登记 schema/fake 由本次单一修复包落实；路径归属不代表所有生产实现已完成，真实验收仍待环境。
+状态：3.2.4-draft 的设计契约。新增 AgentCommands、InitialContextBuilder 与 register_artifact，见 10；T4 工厂和 A0/A1 产品实现尚未交付，不能仅归因于环境。
 
 ## 1. 所有权与依赖方向
 
@@ -93,7 +93,7 @@ F0 需要冻结真实 JSON schema、错误码与每种 runtime 的用例，以�
 | POST /plugin/commands | 管理员 enable/drain/disable；与通用插件管理 guard 共用校验 |
 | POST /internal/teamwork/reconcile | scheduler 服务身份，短任务，不对用户公开 |
 
-工具：get_context、report、submit_review；成员阶段增加 plan_items、accept_item/rework_item。所有写工具携带 run_ref，由认证 Session token + 服务端当前 Run 关联验证；旧 turn、终态 turn、越权成员结果不能覆盖当前结果。
+工具：get_context、register_artifact、report、submit_review；成员阶段增加 plan_items、accept_item/rework_item。所有写工具携带 run_ref，T1 AgentCommands 在同一事务内使用 Host-authenticated McpSessionContext 重验身份再重放。HTTP owner/admin 边界不变。register_artifact 保存明确声明的元数据，A1 fresh 字节验证才产生可信产物证据。初始渲染使用独立 owner-scoped InitialContextBuilder.buildInitial({task_id,run_id})；活动 Session 的 get_context 不接受伪造 Session。精确规则见 10。
 
 MCP scope 是有所有者的扩展点；移除 Preview 的 task 查询硬编码后由 Plugin 注入。Core 只执行通用 owner 校验，不 import Plugin schema。
 
