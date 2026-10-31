@@ -1,5 +1,7 @@
 # 3.2.4-draft 方案修订与接手规则
 
+> 当前有效版本：**3.2.5-draft（2026-10-31）**。GPT 仅编写产品代码与修复；Claude 负责测试设计、测试代码及全部验证执行。详见 [11 分工与任务审计](11-coding-validation-ownership.md) 和 [07 派发规则](07-serial-coding-tasks.md)。下方旧版本执行状态为历史背景；旧验证要求是 Claude 验收要求，不是 GPT 编码门槛。当前仅 T2 修复运行，随后恢复 T4；不以测试通过解锁编码，不降低发布门禁。
+
 ## 当前接手门槛
 
 读取 [10](10-agent-submission-amendment.md) 和 [T1 修复交接](reports/T1-agent-submission-handoff.md)，以 9e132e2 + b3ba186 为修复前基线。T1 领域入口已实现但闭环被 T2 的误中断竞态阻塞；INT 审查本地提交并安排原 T2 修复后，重新统一 plan_commit 再恢复原 T4。禁止仅合入 schema 就宣布 T4 解阻。T4 必须实现显式产物登记工具、owner-scoped 初始渲染和认证会话上下文，复用 workflow_snapshot。05/08/09 与历史 handoff 不改写；T5/后继继续等待。
@@ -84,3 +86,4 @@
 ## 3.2.3-draft 接手要求
 
 当前基线 4c1dfc3d6d85ba28ad4eddf4866c722a5f324928；T3 cfb93547071925742af05727940f6e3eacc431e6 仅为阻断证据，保留历史合入本修复分支。09 修订纳入后才恢复 T3 七方法；不把证据分支合入当作 T3 完成。后续派发引用新 contract/plan head，读取 09 的 op_attempt、持久操作/review 绑定、unknown 占位与 A0/A1 依赖。A0 外部仓库及发布权限需 INT 确认；缺实现是产品代码依赖，不是仅缺验收环境。
+

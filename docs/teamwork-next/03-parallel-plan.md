@@ -1,5 +1,7 @@
 # 多 Agent 并行开发任务板
 
+> 当前有效版本：**3.2.5-draft（2026-10-31）**。GPT 仅编写产品代码与修复；Claude 负责测试设计、测试代码及全部验证执行。详见 [11 分工与任务审计](11-coding-validation-ownership.md) 和 [07 派发规则](07-serial-coding-tasks.md)。下方旧版本执行状态为历史背景；旧验证要求是 Claude 验收要求，不是 GPT 编码门槛。当前仅 T2 修复运行，随后恢复 T4；不以测试通过解锁编码，不降低发布门禁。
+
 ## 3.2.4-draft 当前任务衔接
 
 T1 本次交付 AgentCommands、登记 schema/事务实现、初始上下文 port 和修复回归，详见 [10](10-agent-submission-amendment.md)。T4 仍 incomplete，不将 T1 领域 API 等同于已注册 MCP 工具。INT 须先审查并串行授权 T2 处理 submit_review 与 dispatch ACK 竞态，再恢复原 T4 的 context/templates/tools/scope-resolver；T4 完整交接后才可决定 T5。A0/A1 仍是必需的缺失产品实现。后续角色表是归属说明，不是本次启动许可。
@@ -22,9 +24,9 @@ T1 本次交付 AgentCommands、登记 schema/事务实现、初始上下文 por
 
 ## 2. 工作包
 
-下表目标路径为新方案预定位置。真实入口映射在 F0 锁定；SQL 精确路径见 02-contracts §9；现有已占用 SQL 不改名、不覆盖。所有“单测”均要求相应包类型检查及改动范围 lint 通过。
+下表目标路径为新方案预定位置。真实入口映射在 F0 锁定；SQL 精确路径见 02-contracts §9；现有已占用 SQL 不改名、不覆盖。表中所有测试、类型、lint、构建和门禁标准均由 Claude 实施；产品路径归 GPT，验证专用路径归 Claude，详见 11。
 
-| WP / Owner | 交付及允许修改路径 | 开工依赖 | 合入依赖 | 独立完成标准 |
+| WP / Owner | 交付及允许修改路径 | 开工依赖 | 合入依赖 | Claude 最终验收标准（不是 GPT 编码门槛） |
 |---|---|---|---|---|
 | F0 / INT+契约 | 固定 main、冲突清单、SQL 编号；internal/types/{managed-execution,managed-session}.ts；plugins/teamwork/{contracts/**,server/ports.ts,package.json,tsconfig.json,测试/构建配置}；所有空目录/index；02-contracts §11 的独立 PG 测试配置/harness；§9 列出的 Dockerfile、逐包构建配置和 lockfile；新增 internal/types/plugin-extensions.ts 冻结 PluginGuardRegistry/McpScopeRegistry；本文基线记录 | 无 | 无 | 所有公开类型包括 Tx、TeamworkClient 完整可编译；CP/Web/scheduler 消费空包构建通过；镜像构建及生产依赖加载检查通过；test:teamwork harness smoke 通过（真实 PG）；测试命令可执行；导入禁区检查 |
 | F1 / QA-fake | plugins/teamwork/test/{fakes,contracts,mocks}/**，全部共享 fake、FakeTeamworkClient 与 API mock | F0 | 无 | 全部 port 实现、自测故障开关与事务回滚；不依赖业务实现 |
@@ -92,13 +94,13 @@ G0 前解决跨包 import、镜像打包、Tx 队列 adapter、完整 Row 类型
 
 ~~~text
 你负责 WP <ID>。当前状态 planned，基线 <commit>，目标集成分支 <branch>。
-方案版本 3.2.2-draft；记录 plan_commit、contract_commit。
+方案版本 3.2.5-draft；必读 11；记录 plan_commit、contract_commit。
 必读：README、02-contracts、03-parallel-plan、06-plan-handoff、F0 精确路径清单。
 旧提示词与新版方案冲突时，以新版方案为准；保留正确已有实现，列出差异，不整包重做。
 开工前核对：<已合入依赖与 SHA>；未满足则报告，不补写别人的模块。
 唯一允许写入：<F0 冻结的精确路径清单及测试>。
 只消费冻结 port/fake；不得编辑别人的注册入口或私自复制 fake。
-交付：<工件>；本包完成标准：<可实际运行的测试与断言>。
+交付：<产品实现与本地提交>；不执行验证、不新增测试任务，验证交给 Claude。
 未验证项明确标记；不得把 fake 通过写成生产通过。
 禁止自动部署/合并 main；PR 指向 <集成分支>。
 交付说明包括代码映射、范围、schema/状态变化、测试证据、故障窗口、发布影响。
@@ -110,9 +112,9 @@ G0 前解决跨包 import、镜像打包、Tx 队列 adapter、完整 Row 类型
 
 done 仅表示本 WP 的代码验收完成；上线状态单列。产品演示中不得把本文件 planned 的工作包展示成正在真实运行的 Agent。
 
-## 7. 验证命令与交付证据
+## 7. Claude 专用验证命令与证据（GPT 不执行）
 
-以下命令来自当前 package.json，只是后续实施入口，本次未执行。每次只跑对应改动需要的检查，闸门再跑组合回归。
+以下命令来自当前 package.json，只是后续实施入口，本次未执行。仅 Claude 执行检查和组合回归；GPT 不运行本节命令。
 
 | 目录 | 检查入口 |
 |---|---|
@@ -135,3 +137,4 @@ D1 已交付独立数据库测试配置，默认插件 npm test 不发现 server
 | A1 / 平台 AFS adapter owner（独立单一 coding 包） | NEW `control-plane/src/services/teamwork-afs/{index,evidence,artifacts,transport}.ts` 及同名 `.test.ts`；MODIFY `control-plane/proto/afs.proto`、`env-runner-k8s/proto/afs.proto`、`env-runner-k8s/src/afs-control.ts`；NEW `env-runner-k8s/src/afs-evidence-control.ts` 及 `.test.ts`；MODIFY `control-plane/src/teamwork-assembly.ts`（I1b 后）、`control-plane/test/teamwork/real-app.ts`；NEW `control-plane/test/teamwork/afs/**`、`docs/teamwork-next/reports/A1-coding-handoff.md` | 09、A0 已实现协议及镜像、T3、R1/R2/R3、I1b、Q2 | A0 后、X 候选前。完整实现 AfsPort 托管 mutation/只读失效验证/快照 fresh 文件校验及内置/BYOI 路由；受认证传输、持久绑定关联与错误 fail-closed；共享契约及专属测试通过。不能留下 always-unknown 占位当完成 |
 
 本表同时是 NEW/MODIFY 归属清单。A0 外部源码路径未知是明确阻断，当前修复不伪造路径、不实现外部服务。A1 不得把既有无 op_id 的 legacy Mount 当托管写入 fallback。X 继承 A1 装配，须另在既有发布授权内钉住通过验收的 A0 镜像及凭据供应；Q3 只验证，不能补 A0/A1 产品代码。最终顺序 Q2→A0→A1→X 候选→Q3/G4→获授权后切换；缺任一实现不得发布。旧表的 X/Q3 依赖在此加严，I1b 的假 AFS 阶段不代表 A1 完成。
+

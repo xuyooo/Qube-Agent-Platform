@@ -1,5 +1,7 @@
 # 实施契约与验收边界
 
+> 当前有效版本：**3.2.5-draft（2026-10-31）**。GPT 仅编写产品代码与修复；Claude 负责测试设计、测试代码及全部验证执行。详见 [11 分工与任务审计](11-coding-validation-ownership.md) 和 [07 派发规则](07-serial-coding-tasks.md)。下方旧版本执行状态为历史背景；旧验证要求是 Claude 验收要求，不是 GPT 编码门槛。当前仅 T2 修复运行，随后恢复 T4；不以测试通过解锁编码，不降低发布门禁。
+
 > 2026-10-31 当前修订：**3.2.4-draft**，Agent 提交、产物登记及初始上下文边界见 [10](10-agent-submission-amendment.md)。基线 9e132e2 已含 T2/T3 编码；T4 缺口证据 b3ba186 已纳入。本次仅 T1 修复运行；已复现 T2 在提交验收后误中断当前 turn 的跨包阻断，修复闭环仍 incomplete。INT 处理后再恢复原 T4，禁止自动推进 T5；统一验收与发布门禁不变。
 
 状态：3.2.4-draft 的设计契约。新增 AgentCommands、InitialContextBuilder 与 register_artifact，见 10；T4 工厂和 A0/A1 产品实现尚未交付，不能仅归因于环境。
@@ -206,3 +208,4 @@ test/teamwork/README.md 必须说明 TEST_DATABASE_URL、PostgreSQL 版本、临
 以 09 为完整规范。AfsPort 增加只读 verifyOperation/verifyArtifacts；AfsOperation 必须带可信 owner_id 和持久 Resource.op_attempt。verifyOperation 只返回绑定完整旧操作的 invalidated 或 unknown，当前模式、人工引用、单次 rejected 均不是永久失效回执。verifyArtifacts 以已有 Artifact.checksum 和 Submission.digest 建立规范化 manifest，fresh 读取不可变快照文件重算 SHA-256；没有不可写/身份/路径证据即 unknown。probe.digest 永不作为通过依据。
 
 T3 使用现有 CommandRecord 持久冻结操作输入及 review/snapshot 绑定，Resource.op_attempt 对每个新 op_id 单调 +1、重入不增加、不重置，耗尽即阻塞；不新增 operation_seq 列。resolved 仅表示人工记录待验证，不解除占位。T1/T2/D1 本包不改；A0/A1 的产品代码不是 QA 的隐藏职责。
+

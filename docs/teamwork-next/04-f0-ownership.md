@@ -1,5 +1,7 @@
 # F0 基线、冻结边界与路径归属
 
+> 当前有效版本：**3.2.5-draft（2026-10-31）**。GPT 仅编写产品代码与修复；Claude 负责测试设计、测试代码及全部验证执行。详见 [11 分工与任务审计](11-coding-validation-ownership.md) 和 [07 派发规则](07-serial-coding-tasks.md)。下方旧版本执行状态为历史背景；旧验证要求是 Claude 验收要求，不是 GPT 编码门槛。当前仅 T2 修复运行，随后恢复 T4；不以测试通过解锁编码，不降低发布门禁。
+
 ## 3.2.4-draft 本次路径例外及后续归属
 
 本次 T1 可修改 `plugins/teamwork/server/{commands,state-machine,authz}.ts`，新增 `server/agent-commands.ts`；修改公共 `server/ports.ts`、`contracts/{tools,operations}.ts` 及直接依赖测试；新增 `test/commands/agent*`，更新 `test/commands/run-pg.mjs` 和 `test/context-tools/contract-gap.test.ts`。文档只改 README、02/03/04/06/07，新增 10 和 `reports/T1-agent-submission-handoff.md`。历史报告与 08/09 保留。
@@ -142,3 +144,4 @@ F0 新增（NEW）control-plane/src/services/db/migrations.ts、migrations.test.
 | A1 / 平台 AFS adapter owner（独立单一 coding 包） | NEW `control-plane/src/services/teamwork-afs/{index,evidence,artifacts,transport}.ts` 及同名 `.test.ts`；MODIFY `control-plane/proto/afs.proto`、`env-runner-k8s/proto/afs.proto`、`env-runner-k8s/src/afs-control.ts`；NEW `env-runner-k8s/src/afs-evidence-control.ts` 及 `.test.ts`；MODIFY `control-plane/src/teamwork-assembly.ts`（I1b 后）、`control-plane/test/teamwork/real-app.ts`；NEW `control-plane/test/teamwork/afs/**`、`docs/teamwork-next/reports/A1-coding-handoff.md` | 09、A0 已实现协议及镜像、T3、R1/R2/R3、I1b、Q2 | A0 后、X 候选前。完整实现 AfsPort 托管 mutation/只读失效验证/快照 fresh 文件校验及内置/BYOI 路由；受认证传输、持久绑定关联与错误 fail-closed；共享契约及专属测试通过。不能留下 always-unknown 占位当完成 |
 
 本表同时是 NEW/MODIFY 归属清单。A0 外部源码路径未知是明确阻断，当前修复不伪造路径、不实现外部服务。A1 不得把既有无 op_id 的 legacy Mount 当托管写入 fallback。X 继承 A1 装配，须另在既有发布授权内钉住通过验收的 A0 镜像及凭据供应；Q3 只验证，不能补 A0/A1 产品代码。最终顺序 Q2→A0→A1→X 候选→Q3/G4→获授权后切换；缺任一实现不得发布。旧表的 X/Q3 依赖在此加严，I1b 的假 AFS 阶段不代表 A1 完成。
+
