@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto'
+import { isDeepStrictEqual } from 'node:util'
 import * as E from '../../../../internal/types/managed-execution.js'
 import * as C from '../../contracts/index.js'
 import { fail } from '../authz.js'
@@ -354,7 +355,11 @@ export function createRunLifecycle(deps: RunDependencies): RunLifecycle {
   async function snapshot(id: string) {
     return repos.withTx(async (tx) => {
       const state = await locked(tx, id)
-      return { ...state, input: await inputFor(tx, state.run) }
+      return {
+        ...state,
+        input: await inputFor(tx, state.run),
+        mustInterrupt: await mustInterrupt(tx, state.task, state.run),
+      }
     })
   }
   async function prepare(id: string) {
@@ -433,6 +438,38 @@ export function createRunLifecycle(deps: RunDependencies): RunLifecycle {
       closed(task) || task.control_intent !== 'none' || task.dispatch_epoch !== run.dispatch_epoch
     )
   }
+  async function mustInterrupt(tx: C.Tx, task: C.Task, run: C.Run) {
+    if (!stopped(task, run)) return false
+    // Submission fences NEW sends. Only the selected, already running coordinator
+    // may finish naturally; all evidence is read under the same Task lock.
+    if (
+      !['in_progress', 'blocked'].includes(task.status) ||
+      task.control_intent !== 'submit_review' ||
+      task.dispatch_epoch !== run.dispatch_epoch + 1 ||
+      task.result_run_id !== run.id ||
+      run.kind !== 'coordinator' ||
+      run.work_item_id !== null ||
+      run.result?.run_id !== run.id ||
+      !['running', 'waiting_input', 'unknown'].includes(run.status) ||
+      !run.started_at ||
+      !run.execution_id ||
+      !run.session_id ||
+      run.pending_resolution
+    )
+      return true
+    const receipt = await repos.getCommand(tx, scope(run.id), 'dispatch')
+    const binding = await repos.getSession(tx, run.session_id)
+    return !(
+      receipt?.status === 'accepted' &&
+      isDeepStrictEqual(receipt.response, { execution_id: run.execution_id }) &&
+      binding?.current_run_id === run.id &&
+      binding.task_id === task.id &&
+      binding.workspace_id === task.coordinator_id &&
+      binding.role === 'coordinator' &&
+      binding.work_item_id === null &&
+      !(await history(tx, run)).some((other) => other.id !== run.id && other.attempt >= run.attempt)
+    )
+  }
   async function interrupt(id: string, requestId: string) {
     const state = await prepare(id)
     if (ended(state.run)) {
@@ -464,7 +501,8 @@ export function createRunLifecycle(deps: RunDependencies): RunLifecycle {
       const settings = await repos.getSettings(tx, true)
       const { task, run } = await locked(tx, id)
       if (ended(run)) return 'done' as const
-      if (stopped(task, run)) return 'stop' as const
+      if (stopped(task, run))
+        return (await mustInterrupt(tx, task, run)) ? ('stop' as const) : ('observe' as const)
       if (await repos.getCommand(tx, scope(id), 'dispatch')) return 'observe' as const
       if (
         settings.lifecycle === 'disabled' ||
@@ -496,7 +534,7 @@ export function createRunLifecycle(deps: RunDependencies): RunLifecycle {
     }
     if (admission === 'observe') {
       const current = await refresh(id)
-      if (!ended(current.run) && stopped(current.task, current.run))
+      if (!ended(current.run) && current.mustInterrupt)
         await interrupt(id, `control:${id}:${current.task.dispatch_epoch}`)
       return
     }
@@ -521,12 +559,12 @@ export function createRunLifecycle(deps: RunDependencies): RunLifecycle {
     } catch (error) {
       await refresh(id)
       const after = await snapshot(id)
-      if (!ended(after.run) && stopped(after.task, after.run))
+      if (!ended(after.run) && after.mustInterrupt)
         await interrupt(id, `control:${id}:${after.task.dispatch_epoch}`)
       throw error
     }
     const after = await snapshot(id)
-    if (!ended(after.run) && stopped(after.task, after.run))
+    if (!ended(after.run) && after.mustInterrupt)
       await interrupt(id, `control:${id}:${after.task.dispatch_epoch}`)
   }
   async function resolve(id: string) {

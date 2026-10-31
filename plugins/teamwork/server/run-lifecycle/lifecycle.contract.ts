@@ -499,6 +499,199 @@ export function lifecycleContract(
       })
       expect((await getTask()).status).not.toBe('done')
     })
+    const submission = () => ({
+      run_id: 'run-1',
+      summary: 'Delivered',
+      artifact_ids: [],
+      criteria_evidence: [{ criterion: 'Deliver evidence', evidence: 'Checked' }],
+      digest: `sha256:${'0'.repeat(64)}`,
+      submitted_at: clock.now().toISOString(),
+    })
+    async function submitCurrent() {
+      const machine = createStateMachine({
+        repos,
+        queue,
+        clock,
+        lifecycle: guard,
+        runs,
+        resources: new FakeResourceManager(),
+        workflow,
+      })
+      await machine.agentCommands.submitReview(
+        {
+          principal: { id: 'owner-1', role: 'user' },
+          workspace_id: 'workspace-1',
+          session_id: 'session-1',
+          execution_id: 'execution-1',
+          ownership: {
+            turn_owner: 'orchestrator',
+            owner: { owner_id: 'owner-1', owner_ref: 'task-1' },
+          },
+        },
+        {
+          request_id: 'submit',
+          run_ref: {
+            task_id: 'task-1',
+            run_id: 'run-1',
+            session_id: 'session-1',
+            dispatch_epoch: 0,
+          },
+          result: submission(),
+          expected_version: (await getTask()).version,
+        },
+      )
+    }
+    it.each(['success', 'lost'] as const)(
+      'observes submitted turn across %s ACK and restart',
+      async (mode) => {
+        await claim()
+        const dispatch = execution.dispatch.bind(execution)
+        vi.spyOn(execution, 'dispatch').mockImplementationOnce(async (input) => {
+          const value = await dispatch(input)
+          await project(value)
+          await submitCurrent()
+          await factory().dispatch('run-1')
+          if (mode === 'lost') throw new Error('ACK lost')
+          return value
+        })
+        if (mode === 'lost') await expect(runs.dispatch('run-1')).rejects.toThrow('ACK lost')
+        else await runs.dispatch('run-1')
+        await factory().dispatch('run-1')
+        expect(execution.interruptScript.calls).toHaveLength(0)
+        expect(execution.dispatchScript.calls).toHaveLength(1)
+        await finish()
+        await factory().dispatch('run-1')
+        expect((await getRun()).status).toBe('succeeded')
+        expect((await getRun()).outcome_applied_at).toBeTruthy()
+        expect((await getTask()).control_intent).toBe('submit_review')
+      },
+    )
+    it.each([
+      'pause',
+      'cancel',
+      'result_run',
+      'epoch',
+      'missing_result',
+      'wrong_result',
+      'binding',
+      'old_attempt',
+    ] as const)('does not exempt submitted execution after %s changes', async (changeKind) => {
+      await claim()
+      await runs.dispatch('run-1')
+      await submitCurrent()
+      if (changeKind === 'pause' || changeKind === 'cancel')
+        await change({ control_intent: changeKind, dispatch_epoch: 2 })
+      else if (changeKind === 'result_run') await change({ result_run_id: null })
+      else if (changeKind === 'epoch') await change({ dispatch_epoch: 2 })
+      else
+        await repos.withTx(async (tx) => {
+          await repos.getTask(tx, 'task-1', 'owner-1', true)
+          const run = (await repos.getRun(tx, 'run-1'))!
+          if (changeKind === 'missing_result' || changeKind === 'wrong_result')
+            expect(
+              await repos.saveRun(
+                tx,
+                {
+                  ...run,
+                  result:
+                    changeKind === 'missing_result' ? null : { ...run.result!, run_id: 'other' },
+                },
+                run.applied_exec_seq,
+              ),
+            ).toBe(true)
+          else if (changeKind === 'binding') {
+            const binding = (await repos.getSession(tx, run.session_id!))!
+            await repos.bindSession(tx, { ...binding, current_run_id: null })
+          } else
+            expect(
+              await repos.insertRun(
+                tx,
+                runFixture({
+                  id: 'newer',
+                  dispatch_key: 'newer',
+                  attempt: 2,
+                  status: 'succeeded',
+                }),
+              ),
+            ).toBe(true)
+        })
+      await factory().dispatch('run-1')
+      expect(execution.interruptScript.calls).toHaveLength(1)
+      expect(execution.interruptScript.calls[0][0].execution_id).toBe('execution-1')
+      expect(execution.dispatchScript.calls).toHaveLength(1)
+      expect((await getRun()).status).toBe('interrupted')
+    })
+    it('keeps unknown submitted execution occupied without resending or inventing success', async () => {
+      await claim()
+      await runs.dispatch('run-1')
+      await submitCurrent()
+      await project(execution.emit('execution-1', { status: 'unknown', send_state: 'unknown' }))
+      await factory().dispatch('run-1')
+      expect((await getRun()).status).toBe('unknown')
+      expect(await repos.withTx((tx) => repos.activeRuns(tx, 'task-1'))).toHaveLength(1)
+      expect(execution.interruptScript.calls).toHaveLength(0)
+      expect(execution.dispatchScript.calls).toHaveLength(1)
+      await change({ control_intent: 'cancel', dispatch_epoch: 2 })
+      await factory().dispatch('run-1')
+      expect(execution.interruptScript.calls).toHaveLength(1)
+      expect((await getRun()).status).toBe('unknown')
+    })
+    it.each([false, true])(
+      'submission cannot send queued execution, dispatch marker=%s',
+      async (marker) => {
+        await claim()
+        if (marker) {
+          execution.dispatchScript.fails(new Error('before send'))
+          await expect(runs.dispatch('run-1')).rejects.toThrow('before send')
+        }
+        await change({ control_intent: 'submit_review', dispatch_epoch: 1, result_run_id: 'run-1' })
+        await repos.withTx(async (tx) => {
+          await repos.getTask(tx, 'task-1', 'owner-1', true)
+          const run = (await repos.getRun(tx, 'run-1'))!
+          expect(
+            await repos.saveRun(tx, { ...run, result: submission() }, run.applied_exec_seq),
+          ).toBe(true)
+        })
+        await factory().dispatch('run-1')
+        expect(execution.acceptedCount).toBe(0)
+        expect(execution.dispatchScript.calls).toHaveLength(marker ? 1 : 0)
+        expect((await getRun()).status).toBe('interrupted')
+      },
+    )
+    it('never exempts a member even with matching submission and epoch', async () => {
+      await repos.withTx((tx) => repos.insertWorkItem(tx, workItemFixture()))
+      await claim({ kind: 'member', work_item_id: 'item-1' })
+      await runs.dispatch('run-1')
+      await repos.withTx(async (tx) => {
+        await repos.getTask(tx, 'task-1', 'owner-1', true)
+        const run = (await repos.getRun(tx, 'run-1'))!
+        expect(
+          await repos.saveRun(tx, { ...run, result: submission() }, run.applied_exec_seq),
+        ).toBe(true)
+      })
+      await change({ control_intent: 'submit_review', dispatch_epoch: 1, result_run_id: 'run-1' })
+      await factory().dispatch('run-1')
+      expect(execution.interruptScript.calls).toHaveLength(1)
+      expect((await getRun()).status).toBe('interrupted')
+      expect(execution.acceptedCount).toBe(1)
+    })
+    it.each(['missing', 'wrong_execution'] as const)(
+      'requires the matching durable sending decision: %s',
+      async (mode) => {
+        await claim()
+        await runs.dispatch('run-1')
+        await submitCurrent()
+        const getCommand = repos.getCommand.bind(repos)
+        vi.spyOn(repos, 'getCommand').mockImplementation(async (tx, scope, request) => {
+          const receipt = await getCommand(tx, scope, request)
+          if (request !== 'dispatch') return receipt
+          return mode === 'missing' ? null : { ...receipt!, response: { execution_id: 'other' } }
+        })
+        await factory().dispatch('run-1')
+        expect(execution.interruptScript.calls).toHaveLength(1)
+        expect(execution.acceptedCount).toBe(1)
+      },
+    )
     it('resolved resources are still ineligible for a turn', async () => {
       const { resourceFixture } = await import('../../test/mocks/fixtures.js')
       await repos.withTx((tx) => repos.insertResource(tx, resourceFixture({ state: 'resolved' })))
