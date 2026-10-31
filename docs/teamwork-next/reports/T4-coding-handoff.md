@@ -64,3 +64,32 @@ T4 精确授权禁止改 T1、公共契约和共享 fake。未冒充 owner，未
 先由 INT 核对最小复现与 T1 边界，串行修订并集成后恢复原 T4；不能把本证据提交视为 coding complete 或派发 T5。本次没有完整 ContextBuilder、模板读取/渲染、scope resolver、工具工厂可供 T5/I1a 消费；Claude 先 review 缺口，完整 T4 恢复后再执行其完整验收清单。
 
 已使用 read_thread 核验主对话人类消息 `01a18631-237b-7062-a68a-dfb146145029` 原文：“为分发的这些task都授予跨会话权限，让他们可以及时的上报task状态”。提交本报告后停止代码工作，仅向主对话 `01a080fb-420b-71d3-b624-e1bae53951ed` 上报一次并立即 final；不唤醒后继、不 push/PR/main 合并/部署。
+
+## 2026-10-31：T4 产品实现交付（取代上文阻断状态）
+
+- coding_status: **complete**；validation_status: **pending_claude**；acceptance_status: **pending_review / pending_environment**。
+- 同一 task/worktree/branch；本轮 base `9fc471f78a3264511b7fa120a2bceaaeb14d88aa`，从旧证据提交 ff-only 对齐，无覆盖/reset。
+- plan 3.2.5-draft（63ec026），产品契约 3.2.4（ad6c70e）；已消费 T1 AgentCommands 和 T2 submit_review 误中断修复。旧阻断节保留历史，不再作为编码阻断。
+- 最终 head 随上报给出；本轮仅四个授权 server 文件、templates/coordinator.json 和本报告。
+
+### 工厂与装配
+
+`loadWorkflowTemplate()` 从随包 JSON 读取并校验模板，生成内容 SHA256，交给 T1 createStateMachine 的 workflow；文件缺失/非法直接失败，不回退默认或最新版本。发布包须携带 templates/coordinator.json，或由宿主显式传模板 URL。start 冻结后，两种上下文只读 Task.workflow_snapshot，模板更新不影响运行中任务。
+
+`createInitialContextBuilder({repos,ownerId}).buildInitial({task_id,run_id})` 给 T2 buildInput 提供 prompt。ownerId 必须由可信 job/Host 提供，Settings→Task 锁内读取，检查 queued/current attempt/epoch/控制意图/协调员身份和已准备资源；Session/execution 为空合法。T5 顺序为资源 prepare→claim→buildInitial→Core prepare→绑定→dispatch。上下文不启动执行、不消费输入、不写资源、不做网络 I/O。runtime instance 和复用 Session 仍由 Host 提供。
+
+`createContextBuilder({repos,context}).build(...)` 捕获 Host-authenticated McpSessionContext，复用 T1 agentTask 每次事务内校验当前 owner/task/workspace/session/execution/Run/role/epoch/attempt/非终态，actor 必须为当前 Session 的 agent。两条路径共用纯渲染和 T3 resourceRoot/resourceRunPath。输出包含任务/验收标准、工作项、资源、待消费输入 ID/文本、当前 Run、输出目录、已登记 Artifact 和规范化 manifest 规则。任务文本通过 JSON 数据段与模板指令分离；未读取凭据、外部文件或其他 owner 的任务。
+
+`createTeamworkTools({repos,commands,context})` 暴露四个处理器；`registerTeamworkTools(server,deps)` 使用现有 MCP registerTool 的结构子集与冻结 Zod shapes。commands 必须使用 `createStateMachine(...).agentCommands`，不能注入 owner HTTP 包装。get_context/report/submit_review/register_artifact 每次调用重新授权；T1 在独立写事务内再次验证并拥有幂等/version/事件/队列提交。工具包装额外用持久 Artifact 和稳定资源身份计算并核对 manifest SHA256；公开 submissionDigest 供宿主使用。不会改写客户端载荷，避免破坏请求指纹。
+
+`createTeamworkScope({repos,commands})` 返回冻结 McpScopeRegistration，交给未来 P2 registry 或 I1a 装配；本包没有生产注册。无绑定、普通 chat、错误身份不匹配；注册时再次验证，后续调用仍重新校验。已提交但尚未终态的同一 Session 可以重新装配工具以重放原 submit 请求，其他写入由 T1 拒绝；get_context 在提交后拒绝。没有成员工具或通用 call_agent/get_agent_result。
+
+文件先写入 run 输出目录，再 register_artifact 取得服务端 Artifact ID；登记仅是声明的元数据。report 保存不可变结果，submit_review 请求收敛；不得把登记/checksum/digest 当成字节验收。T3→A1 负责不可变快照 fresh verification，seal op_id/attempt 不进入摘要。A0/A1 仍缺产品实现，当前未宣称可部署。
+
+### 未执行验证与 Claude 接手
+
+严格按 11：本轮没有新增/运行测试、发现、类型、lint、build 或环境验证，没有安装依赖，没有启动子 Agent。上文历史 4 项通过仅对应旧证据 SHA，不能套用到本次产品代码。未改既有测试。
+
+Claude 建议核对：MCP SDK 结构注册类型与打包模板资产；模板缺失/冻结；首次空 Session；普通/跨 owner/旧 attempt/终态/错误 role 拒绝；调用间改绑与 submit 后原请求重放；事务回滚及版本冲突；持久 Artifact 集合/路径与 manifest 顺序；实际 T1/T2/T3 生命周期；上下文外部文本隔离。真实 PG/Runtime/AFS 和生产装配均待验证。
+
+完成本地提交后停止代码工作，只向主对话上报一次；由 INT 核对交付后串行推进 T5，不等待 Claude 验证结果。未 push/PR/main 合并/部署，未改 integration。
