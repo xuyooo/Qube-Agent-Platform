@@ -214,7 +214,7 @@ export function createRepos(pool: Pick<Pool, 'connect'>): Repos {
         tx,
         'tasks',
         C.TaskSchema,
-        "status NOT IN ('backlog','done','cancelled')",
+        "status NOT IN ('done','cancelled') AND (status <> 'backlog' OR control_intent = 'cancel')",
         [],
         query,
       )
