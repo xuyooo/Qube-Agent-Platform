@@ -21,7 +21,7 @@ export interface RunDependencies {
   lifecycle: LifecycleGuard
   /** Trusted request/job owner scope. Create one factory per owner, not from HTTP body. */
   ownerId: string
-  /** Host/T4 resolves the target and initial prompt outside the transaction. */
+  /** Host/T4 resolves the target and prompt outside the transaction, without Core I/O. */
   buildInput(
     task: C.Task,
     run: C.Run,
@@ -362,34 +362,114 @@ export function createRunLifecycle(deps: RunDependencies): RunLifecycle {
       }
     })
   }
-  async function prepare(id: string) {
-    let state = await snapshot(id)
+  async function prepareState(tx: C.Tx, id: string, interruptRequest?: string) {
+    const settings = await repos.getSettings(tx, true)
+    const { task, run } = await locked(tx, id)
+    const input = await inputFor(tx, run)
+    if (ended(run) || input) return { task, run, input }
+    // Every Core prepare call requires a committed, retained prepare record.
+    // Its absence proves no call was attempted only for a pristine local claim.
+    if (
+      run.status !== 'queued' ||
+      run.execution_id !== null ||
+      run.session_id !== null ||
+      run.applied_exec_seq !== 0 ||
+      run.started_at ||
+      run.ended_at ||
+      run.last_event_at ||
+      run.result ||
+      run.failure ||
+      run.pending_resolution ||
+      run.outcome_applied_at ||
+      run.next_retry_at ||
+      (await repos.getCommand(tx, scope(id), 'dispatch')) ||
+      (await repos.getCommand(tx, scope(id), 'dispatch-uncertain')) ||
+      (await allPages((query) => repos.sessions(tx, task.id, query))).some(
+        (binding) => binding.current_run_id === id,
+      )
+    )
+      fail('invalid_transition', 'Run without prepare input is not an unprepared claim')
+    let reason: string | null = null
+    if (interruptRequest !== undefined) reason = 'interrupt_requested'
+    else if (stopped(task, run)) reason = 'control_changed'
+    else if (settings.lifecycle === 'disabled') reason = 'disabled'
+    else if (
+      !['ready', 'in_progress'].includes(task.status) ||
+      task.blocked_reason ||
+      !(await latest(tx, run))
+    ) reason = 'ineligible'
+    else if (!(await deps.lifecycle.canContinue(tx, task)).allowed) reason = 'continuation_denied'
+    if (!reason) return { task, run, input }
+    const evidence = {
+      source: 'teamwork_unprepared_claim',
+      reason,
+      request_id: interruptRequest ?? null,
+      dispatch_key: run.dispatch_key,
+      dispatch_epoch: run.dispatch_epoch,
+      task_dispatch_epoch: task.dispatch_epoch,
+      control_intent: task.control_intent,
+      core_prepare_attempted: false,
+      recorded_at: now(),
+    }
+    if (!(await record(tx, run, 'stopped-before-prepare', evidence)))
+      fail('invalid_transition', 'Unprepared stop evidence already exists')
+    await save(
+      tx,
+      {
+        ...run,
+        status: 'interrupted',
+        ended_at: evidence.recorded_at,
+        failure: {
+          code: 'stopped_before_prepare',
+          message: 'Local claim stopped before any Core prepare attempt',
+          safe_to_retry: false,
+        },
+      },
+      run.applied_exec_seq,
+    )
+    // Local evidence, not a fabricated ManagedExecution or Core sequence.
+    await event(tx, run, 'stopped-before-prepare', evidence)
+    await wake(tx, task, run, 'stopped-before-prepare')
+    await applyOutcome(tx, id)
+    return { ...(await locked(tx, id)), input }
+  }
+  async function prepare(id: string, interruptRequest?: string) {
+    let state = await repos.withTx((tx) => prepareState(tx, id, interruptRequest))
     if (ended(state.run)) return state
     if (!state.input) {
-      if (state.run.execution_id)
-        fail('invalid_transition', 'Bound run has no durable prepare input')
-      const built = await deps.buildInput(structuredClone(state.task), structuredClone(state.run))
       const captured = state
-      await repos.withTx(async (tx) => {
-        const { task, run } = await locked(tx, id)
-        if (await inputFor(tx, run)) return
-        if (
-          task.version !== captured.task.version ||
-          run.execution_id !== captured.run.execution_id
-        )
-          fail('version_conflict', 'Task changed during input preparation')
-        const input = E.PrepareExecutionInputSchema.parse({
-          ...built,
-          dispatch_key: run.dispatch_key,
-          workspace_id: await workspace(tx, task, run),
-          owner: owner(task),
-          caller: { actor_id: task.owner_id, service_id: 'teamwork' },
+      let built: Awaited<ReturnType<RunDependencies['buildInput']>> | undefined
+      try {
+        built = await deps.buildInput(structuredClone(state.task), structuredClone(state.run))
+      } catch (error) {
+        // T4/Host may reject because control changed while building. Recheck
+        // under the competing lock; another worker may also have saved input.
+        state = await repos.withTx((tx) => prepareState(tx, id, interruptRequest))
+        if (ended(state.run)) return state
+        if (!state.input) throw error
+      }
+      if (built) {
+        const value = built
+        await repos.withTx(async (tx) => {
+          const current = await prepareState(tx, id, interruptRequest)
+          const { task, run } = current
+          if (ended(run) || current.input) return
+          if (task.version !== captured.task.version)
+            fail('version_conflict', 'Task changed during input preparation')
+          const input = E.PrepareExecutionInputSchema.parse({
+            ...value,
+            dispatch_key: run.dispatch_key,
+            workspace_id: await workspace(tx, task, run),
+            owner: owner(task),
+            caller: { actor_id: task.owner_id, service_id: 'teamwork' },
+          })
+          if (!(await record(tx, run, 'prepare', input)))
+            fail('version_conflict', 'Prepare input changed')
         })
-        if (!(await record(tx, run, 'prepare', input)))
-          fail('version_conflict', 'Prepare input changed')
-      })
+      }
       state = await snapshot(id)
     }
+    if (ended(state.run)) return state
     if (!state.input) fail('invalid_transition', 'Missing durable prepare input')
     if (!state.run.execution_id) {
       const fact = await execution.prepare(state.input)
@@ -471,7 +551,7 @@ export function createRunLifecycle(deps: RunDependencies): RunLifecycle {
     )
   }
   async function interrupt(id: string, requestId: string) {
-    const state = await prepare(id)
+    const state = await prepare(id, requestId)
     if (ended(state.run)) {
       await repos.withTx((tx) => applyOutcome(tx, id))
       return
