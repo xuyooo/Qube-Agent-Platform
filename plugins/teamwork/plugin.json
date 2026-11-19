@@ -1,0 +1,11 @@
+{
+  "id": "teamwork",
+  "version": "0.1.0",
+  "protocol_major": 1,
+  "fleet_app": {
+    "id": "teamwork",
+    "title": "Teamwork",
+    "entry": "web/index.js"
+  },
+  "capabilities": ["session_view", "business_events"]
+}
