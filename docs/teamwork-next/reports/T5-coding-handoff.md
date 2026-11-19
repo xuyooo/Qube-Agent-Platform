@@ -52,3 +52,60 @@ A0/A1 仍缺产品实现；可消费冻结 port 进行领域编排，不宣称�
 严格按 11，本次没有新增或运行测试、测试发现、类型检查、lint、build、PG/runtime/AFS/Docker/E2E，没有安装依赖、启动子 Agent 或并发 task。仅阅读源码/文档和执行 Git 交付操作。未 push、PR、合并 main、部署或修改 integration。
 
 提交本报告并停止编码后，按 07 记录的人类跨会话授权向主对话 `01a080fb-420b-71d3-b624-e1bae53951ed` 上报一次。需要 INT 串行安排原 owner 的最小实现修订后恢复 T5；本任务不自行派发，不将此报告视为 T5 完成而解锁后继。
+
+## 2026-11-19：T5 产品编码交付（取代上文阻断状态）
+
+- coding_status: **complete**；validation_status: **pending_claude**；acceptance_status: **pending_review / pending_environment**。
+- 同一 task/worktree/branch；本轮 base：`27629a52d2a5c91c9ac78741a44004437cfb0602`。从原证据提交 `eec42b0bd3b2442dc01b126555541eff5a60517f` ff-only 对齐，保留历史报告。11 月 19 日恢复时直接接续七个未跟踪产品文件，没有 reset/stash/清理或重做。
+- 已消费 T2 `7234489` 的未 prepare claim 停止实现、D1 `27629a5` 的 backlog cancel 补扫修复，以及基线内 T2 submit_review、T3、T4 工厂。旧缺口不再阻塞本包编码。
+- 产品代码 head 与最终交付 head 在本节末/最终回复提供；验证结论不随编码完成改变。
+
+### 产品文件与装配
+
+新增七个产品文件：`server/reconcile/{decision,index,factory,wake}.ts`、`server/internal-routes.ts`、`worker/{reconcile,sweep}.ts`，均在 `plugins/teamwork` 下。另仅追加本报告；没有改公共契约、D1/T1/T2/T3/T4、生产入口或既有验证资产。
+
+`createReconciler({repos,queue,clock,lifecycle,runs,resources,ownerId})` 实现冻结 Reconciler port；`decision.ts` 只按持久快照和显式时间做纯判定。每个 job 执行一个有界的编排步骤，后续步骤由持久队列唤醒。事务内逐个 await，写事务先锁 Settings 再锁 owner-scoped Task；外部资源/执行调用全部在事务外。
+
+`createCoordinatorFactory(deps)(ownerId)` 是可直接供 I1a 消费的真实工厂组合，返回 `{runs,resources,initial,reconciler}`。它构造真实 T2 RunLifecycle、T3 ResourceManager、T4 InitialContextBuilder。deps 需要 Repos/Queue/Clock/LifecycleGuard/ExecutionPort/AfsPort，以及 Host 的只读 `resolveTarget(task,run)`，返回可信 runtime instance 和可选可复用 Session。buildInput 只用真实 T4 buildInitial 的 prompt，允许首次空 Session，模板读取 Task 已冻结 snapshot。Host 目标解析不得 prepare、dispatch 或改变资源。
+
+`createReconcileWorker({repos,forOwner})` 接收 Host 队列消费者传入的 `{id,data}`，校验冻结 job schema，并以持久 Task 的 owner 构造 reconciler；任务不存在时幂等返回 idle。Host 只有在 handler 成功返回后才确认 job，失败交给其持久重试/死信策略。I1a 创建 D1 队列并注册消费者；本包未注册任何生产入口。
+
+### 并发、控制与收敛
+
+每个 Task 使用独立 scope `teamwork:reconcile:<task-id>`、request `lease` 的内部 CommandRecord 保存 token、active、until、dispatch_epoch。该记录始终是 pending，active=false 表示本轮结束，不是用户业务命令未完成。D1 已完成命令响应不可变，因此不将其改 accepted 后再尝试重写；用户命令的幂等/不可变响应规则不变。该内部 scope 必须保留，不能混入普通命令超时清理或直接按 pending 判定领域未收尾。
+
+同 epoch 的活动轮次合并唤醒；60 秒后可接管，新的控制 epoch 可立即接管。旧 token 不能提交 T5 的后置 Task 变更或覆盖新协调记录。租约只用于合并工作，过期不代表 Run/AFS 已停止，也不授权重派旧操作。挂起调用在接管后仍可能返回，实际安全性继续由 T2/T3 的持久输入、发送记录、身份、CAS 和控制检查保障。
+
+T5 生成的后续唤醒和补扫统一使用下一个 10 秒时间桶、同一 task/owner/due payload，复用 D1 持久队列 receipt 去重。已有 T1/T2/T3 job 不改协议，进入同一协调入口后合并。完成轮次按当前持久状态安排观察/恢复或 retry due；普通 backlog、正常 in_review、done/cancelled、已完整暂停停止主动续排。异常传播给 Host 队列，同时尝试保存恢复唤醒；崩溃由队列重试和周期补扫接管，无进程 Map 或进程定时器作为恢复依据。
+
+优先处理活动 Run：pending_resolution 走 T2 resolve；pause/cancel 定向 interrupt；其余走 T2 dispatch 的发送或只读观察路径。T5 不写 Run 执行状态、seq、failure 或 outcome。终态尚未应用时在事务内调用 T2 applyOutcome。合法 submit_review 仍由 T2 的当前轮次例外决定等待自然终态；unknown/queued 保持占位。
+
+无活动 Run 后才允许资源 mutation。pause/cancel 先等 T2 安全结束，再 T3 release；重读 Task/version、activeRuns、Resource 状态和返回行，全部 released 才进入 paused/cancelled。无资源 backlog cancel 可以直接收敛。done 不释放产物，普通 in_review 不恢复可写。submit_review 要求当前 selected succeeded Run、有持久结果及已应用 outcome，T3 seal（含 fresh verify）返回 ready 后再次比对 Task version、Run、全部当前 Resource 和必需工作项，才进入 in_review；最终 accept/done 仍归 T1。
+
+初次/恢复/返工先经 T3 prepare 或 restore，确认唯一协调员 mount 为 ready/read_write、身份匹配且无错误，再在锁内重新检查状态、资源、LifecycleGuard 和上一轮 outcome 后 claim。资源未准备好时可记录相应 blocked reason，不能先 claim 再绕过 queued 对资源的保护。
+
+自动 retry 只消费 T2 持久的 failed + safe_to_retry + outcome_applied_at + next_retry_at，未到期不创建 Run。新 UUID Run/key、attempt+1、epoch+1，沿 T1 模式在同事务先 T2 claim 再保存 Task ready/epoch。保留旧 Run/key/终态，不因 404、超时、unknown、协调租约过期而重派。资源恢复期间保留 execution_failed 及 retry 证据。没有显式 submit 的成功 Run 收敛到 review_failed，等待合法提交/控制命令，不自动视为 done，也不无限自动启动新轮次。成员调度仍留 M2。
+
+Task.resources 由全部当前非替代/非 orphan 资源汇总，以 Task version 保存；Task 状态/汇总变化、task_changed 事件及队列唤醒同事务提交。resolved 仍计入 uncertain，不视为 ready 或安全释放。
+
+### 补扫及内部事件入口
+
+`createSweepWorker({repos,queue,clock})(pageQuery)` 使用真实 Repos.unsettledTasks，默认每页 30、上限 100，返回 next_cursor、candidates、wake_requests。后者是唤醒请求数，包含已去重的请求，不冒充新 job 数。每页在一个短事务内重新 owner-scoped 锁定任务并入队；包括 D1 新增的 backlog cancel，普通 backlog 和终态过滤。Host 周期任务需消费 next_cursor 到 null，每轮从空 cursor 重新开始；可将 cursor 存在 Host job 载荷，崩溃时也可从头重扫。D1 当前为 offset 游标，遍历期间状态变化可能把候选移到已读页，下一周期从头扫恢复；不承诺单轮稳定快照，不新增私有 SQL。
+
+`createInternalRoutes(deps)` 是 Fetch handler：
+
+- `POST /internal/teamwork/reconcile` 只接收 strict `{job_id}`；必须通过 Host scheduler 身份认证，再由必填 `loadClaimedJob` 从真实已领取队列记录加载数据，不能从 HTTP body 构造 job/owner。Host 负责该 job 的确认/重试。
+- `POST /internal/teamwork/execution` 只接收 strict `{}` 提示。Host `authenticate` 必须返回与受信任执行订阅绑定的 owner/task/run/execution/session/runtime/workspace；先检查持久绑定及 prepare 输入，事务外 ExecutionPort.get 读取权威事实，事务内再次绑定检查，然后仅通过 T2 project/applyOutcome 同事务投影并唤醒。旧 seq/终态仍由 T2 吸收；旧终态通知允许已复用 Session，但活动 Run 必须仍是 Session.current_run_id。null 不提供未发送或结束证明。
+- `POST /internal/teamwork/resource` 只接收 strict `{}` 提示；Host 身份绑定 owner/task/resource/op，核对当前持久操作后只入队，T3 后续负责真实观察/证据验证。外部通知不能自报 resolved/ready 或解除 uncertain。
+
+无认证返回 401，错误路由/绑定拒绝；未提供默认认证、匿名模式、body owner 或原始执行事实入口。以上 authenticate/loadClaimedJob 是明确的 Host 装配接口，不是本包伪造的真实认证服务。I1a/后续 Host 接线必须提供实际服务凭据校验和可信绑定来源。提前于首次身份绑定的执行通知会被拒绝，T2 prepare/观察和补扫负责恢复；不为通知放宽首次绑定规则。
+
+### 限制、Claude 接手及停止
+
+严格按 11：本轮未新增测试、未运行测试/发现/typecheck/lint/build/PG/runtime/AFS/Docker/E2E，未安装验证依赖、未启动子 Agent。只阅读文档/源码、编辑产品文件并执行 Git 交付操作；未宣称编译、类型、并发或真实环境已通过。D1 交接提到的旧 Fake unsettledTasks 差异仍由 Claude 同步。
+
+建议 Claude 针对最终 SHA 检查：真实 D1 pending 协调记录更新与接管、重复 job/时间桶/事务回滚、崩溃后补扫分页、取消抢占挂起 prepare/dispatch、旧 token 迟到、submit 与 ACK/取消交错、unknown/404 不重派、10/30/120 retry 仅新 Run/key、资源未准备不 claim、release/resolve 与权限传播、seal ready 后 Task/资源版本竞争、done 产物保留、内部身份越权/自报事实/旧 Session/旧 seq、真实工厂首次空 Session 和冻结模板、输入构建失败后的 T2 本地停止。上述是待验证场景，没有生成验证资产。
+
+I1a 的注册/队列周期调度、T6 guard、P1 执行实现及 A0/A1 真实 AFS 产品代码仍由各自工作包提供；A0/A1 不是仅缺环境。当前依冻结 port 可装配领域产品，不表示生产部署可用。单轮任务历史读取使用既有分页接口收集，数据量增长后的性能待实际验证；不引入未经定义的查询或配置。
+
+已通过 read_thread 直接读取主对话人类消息 `01a18631-237b-7062-a68a-dfb146145029`：为分发任务授予跨会话权限并要求及时上报状态。最终提交并停止编辑后上报一次；若平台拒绝则不重试，交付保留在 final 供 INT 读取。未改 integration、push/PR/main/部署或唤醒后继。INT 核对交付后可串行推进 T6，不等待 Claude 验收。
