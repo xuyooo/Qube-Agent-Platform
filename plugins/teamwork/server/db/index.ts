@@ -214,7 +214,67 @@ export function createRepos(pool: Pick<Pool, 'connect'>): Repos {
         tx,
         'tasks',
         C.TaskSchema,
-        "status NOT IN ('done','cancelled') AND (status <> 'backlog' OR control_intent = 'cancel')",
+        `(
+          status NOT IN ('done', 'cancelled')
+          AND (status <> 'backlog' OR control_intent = 'cancel')
+        ) OR EXISTS (
+          SELECT 1 FROM teamwork_v3_runs AS run
+          WHERE run.task_id = teamwork_v3_tasks.id AND (
+            run.status IN ('queued', 'starting', 'running', 'waiting_input', 'unknown')
+            OR run.pending_resolution IS NOT NULL
+            OR (run.status IN ('succeeded', 'failed', 'interrupted') AND run.outcome_applied_at IS NULL)
+          )
+        ) OR EXISTS (
+          SELECT 1 FROM teamwork_v3_resources AS resource
+          WHERE resource.task_id = teamwork_v3_tasks.id AND (
+            resource.lease_until IS NULL AND resource.error IS NULL AND (
+              (
+                resource.state = 'released' AND resource.operation = 'revoke'
+                AND resource.external_id IS NOT NULL AND resource.observed_mode = 'absent'
+                AND resource.observed_at IS NOT NULL AND EXISTS (
+                  SELECT 1 FROM teamwork_v3_commands AS confirmation
+                  WHERE confirmation.scope_key = 'teamwork:resource:' || resource.id
+                    AND confirmation.request_id = 'confirmed:' || resource.op_id
+                    AND confirmation.status = 'accepted'
+                    AND confirmation.response->>'outcome' = 'confirmed'
+                    AND confirmation.response #>> '{observation,mode}' = 'absent'
+                    AND confirmation.response #>> '{observation,external_id}' = resource.external_id
+                )
+              ) OR (
+                resource.state = 'released' AND resource.external_id IS NULL
+                AND resource.observed_mode IN ('unknown', 'absent') AND (
+                  (resource.operation IS NULL AND resource.op_id IS NULL AND resource.op_attempt = 0)
+                  OR (
+                    resource.operation = 'create' AND resource.op_attempt > 0 AND EXISTS (
+                      SELECT 1 FROM teamwork_v3_commands AS stopped
+                      WHERE stopped.scope_key = 'teamwork:resource:' || resource.id
+                        AND stopped.request_id = 'not-sent:' || resource.op_id
+                        AND stopped.status = 'accepted'
+                    ) AND NOT EXISTS (
+                      SELECT 1 FROM teamwork_v3_commands AS sent
+                      WHERE sent.scope_key = 'teamwork:resource:' || resource.id
+                        AND sent.request_id = 'sent:' || resource.op_id
+                    )
+                  )
+                )
+              ) OR (
+                teamwork_v3_tasks.status = 'done'
+                AND resource.state = 'sealed' AND resource.operation = 'seal'
+                AND resource.external_id IS NOT NULL AND resource.observed_mode = 'read_only'
+                AND resource.observed_at IS NOT NULL AND EXISTS (
+                  SELECT 1 FROM teamwork_v3_commands AS snapshot
+                  WHERE snapshot.scope_key = 'teamwork:resource:' || resource.id
+                    AND snapshot.request_id = 'snapshot:' || resource.op_id
+                    AND snapshot.status = 'accepted'
+                    AND snapshot.response #>> '{input,operation,external_id}' = resource.external_id
+                    AND snapshot.response #>> '{input,submission,run_id}' = teamwork_v3_tasks.result_run_id
+                    AND snapshot.response->>'source' = 'afs-evidence-v1'
+                    AND snapshot.response->>'snapshot_id' <> ''
+                )
+              )
+            )
+          ) IS NOT TRUE
+        )`,
         [],
         query,
       )
