@@ -19,17 +19,11 @@ export function createLifecycleGuard(deps: LifecycleDependencies): LifecycleGuar
     return actor.kind === 'admin' && !!actor.id && await deps.isAdministrator(actor)
   }
   async function shutdown(tx: C.Tx): Promise<C.GuardOutcome> {
-    // This is a global (all-owner) durable query, not a recent-event heuristic.
-    // Every nonterminal started task blocks, including paused and in_review.
+    // Callers hold the Settings row lock through the domain decision. D1 checks
+    // all owners and includes unsettled Run and Resource history on terminal tasks.
     const page = await repos.unsettledTasks(tx, { limit: 1 })
     if (page.items.length || page.total || page.next_cursor) return denied('in_flight')
-
-    // D1 currently excludes done/cancelled and ordinary backlog unconditionally.
-    // Empty therefore cannot prove absence of active Runs, late resource operations
-    // or orphan cleanup. Do not turn this incomplete inventory into permission.
-    // Replace only after the repository provides a complete shutdown inventory;
-    // normal done + sealed/read_only retained outputs must remain valid.
-    fail('unavailable', 'Shutdown inventory does not cover terminal task resources')
+    return { allowed: true }
   }
   return {
     async canStart(tx, actor) {
