@@ -75,3 +75,19 @@ I1a 可消费本次工厂继续独立领域装配，但关闭/卸载不可作为
 建议 Claude 针对最终 SHA 检查：真实 Settings 行锁的 start/drain/enable 竞争；已有任务在 drain 后的 resume/retry/rework/submit 收敛；backlog 不借 continuation 启动；管理员撤权先于重放；相同请求/异载荷/异 actor/版本冲突与 rejected 重放；Settings/队列/命令失败回滚；分页跨 owner 与恢复补扫；协议缺失/不兼容/持久 schema 拒绝；未知状态失败关闭；所有关闭清单为空仍 503；guard 异常或拒绝时 Host 不写。D1/U1 修复后还需针对 terminal Run、历史 orphan、done 保留产物、取消资源和 guard 返回后 enable/start 竞争补齐验证。
 
 通过 read_thread 已直接核验人类原始消息 `01a18631-237b-7062-a68a-dfb146145029`：“为分发的这些task都授予跨会话权限，让他们可以及时的上报task状态”。提交报告、停止编辑后仅向主对话 `01a080fb-420b-71d3-b624-e1bae53951ed` 上报一次，随后立即结束。若平台拒绝不重试。没有 reset/stash、改主 checkout/integration、push、PR、main 合并、部署或派发 I1a。
+
+## 2026-11-20 领域禁用交付
+
+本节更新 11 月 19 日交接中的领域状态及空清单行为。工作树和分支同上。干净工作树从 `eab8f9b27eebf0c13ac514cb5ec695a16c55b2b9` 快进至本轮基线 `0f2e8a6f215a00e5617e97ef9d2471c65b3b5754`，其中 D1 清单产品提交为 `b8f5ca7177feda237bc23dfaa5d22334fe1e942b`。T6 本轮只改 `server/lifecycle.ts`，产品提交 `a2126e86a865ef0de60d42e132c7cd77297e134b`。最终 HEAD 包含本附节，由完成回复给出。
+
+- `coding_status=complete`（T6 领域生命周期及 I1a 消费入口）。
+- `host_integration_status=pending_implementation`（F0/U1 事务契约和接线）。
+- `validation_status=pending_claude`，`acceptance_status=pending_review / pending_environment`。
+
+`canChange(disable)` 与 `canUninstall` 在通过管理员授权、取得 Settings 行锁后，调用同一事务的 `repos.unsettledTasks(tx, { limit: 1 })`。任一候选、非零总数或后续游标均返回 `in_flight`。空清单返回领域允许，读取失败向上传递。D1 已按全局任务、Run 和资源历史及持久操作证据计算阻断项，覆盖终态下未应用的 Run 结果、历史孤儿、尚未撤销的资源，保留有快照证据的已验收只读产物。详见 [D1 关闭清单交接](D1-shutdown-inventory-handoff.md)。
+
+`createPluginCommands.execute` 复用同一 Settings 行锁完成领域检查、`expected_version` 校验、`disabled` CAS 和持久幂等回执。活跃候选触发可重放的 `409 invalid_transition`，重新排空后需要新请求 ID。读取抛错或 CAS/记录写入失败使事务回滚。授权先于重放，已成功的重放返回原回执。T1 启动、恢复和重试，T2 准备和派发，以及 T3/T5 新工作准入遵循 Settings→Task 顺序。排空继续服务已启动任务，普通 backlog 不会借继续入口启动。普通 backlog 的取消仍是允许的控制操作，T5 可以在禁用时收尾，无资源任务无需外部动作。
+
+I1a 可直接使用 `createLifecycleGuard`、`createPluginCommands.handle`、`createProtocolChecker` 和 `createCapabilities` 接入领域路由，沿用上文的 Host 认证、版本载体、worker 状态及队列前置。领域关闭须使用包含新清单的真实 D1 `Repos`，旧共享内存 fake 无法代表全局安全清单。注册 `createPluginGuard` 后，独立 `check` 在有阻断时继续返回拒绝，即使领域允许也返回 `atomic_change_required`。领域 `canUninstall` 只判断准入，实际卸载写入须由 F0/U1 冻结并实现共享事务，或等价的持久互斥协议，涵盖 Host enable/install/disable/uninstall、领域 enable 的竞争及卸载后 enable 准入。该产品依赖在 I1b 接入和切换前完成，I1a 领域装配可以先推进。
+
+Claude 对本轮产品提交及后续装配提交检查真实 PostgreSQL 清单及 Settings 竞争。重点覆盖空库、普通 backlog、有确认凭据的已释放资源和已验收只读产物能否通过领域关闭。另一 owner 的活跃任务、终态的未应用 Run、未确认撤销和历史孤儿须阻断。核对 start 与 disable 的两个提交顺序、拒绝与成功重放、版本冲突、授权及清单读取失败回滚，以及领域允许时通用 Host guard 仍拒绝写入。共享 fake 语义同步和测试资产归 Claude。本轮仅执行 Git 交付核对，未运行或新增测试、类型检查、lint、构建或环境验证。
