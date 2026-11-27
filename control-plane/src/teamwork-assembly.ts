@@ -226,8 +226,8 @@ export async function createTeamworkAssembly(options: TeamworkAssemblyOptions) {
       let session: string
       try { task = decodeURIComponent(view[1]); session = decodeURIComponent(view[2]) }
       catch { return Response.json({ code: 'invalid_input' }, { status: 400 }) }
-      const { rows: facts } = await pool.query<{ input: unknown; fact: unknown; current: boolean }>(
-        `SELECT e.input, e.fact, e.id = r.execution_id AS current
+      const { rows: facts } = await pool.query<{ input: unknown; fact: unknown; current: boolean; run_id: string | null; workspace_id: string }>(
+        `SELECT e.input, e.fact, e.id = r.execution_id AS current, r.id AS run_id, s.workspace_id
          FROM teamwork_v3_sessions s JOIN teamwork_v3_tasks t ON t.id = s.task_id
          JOIN managed_executions e ON e.session_id = s.session_id AND e.workspace_id = s.workspace_id
            AND e.owner_ref = t.id AND e.owner_id = t.owner_id
@@ -251,7 +251,7 @@ export async function createTeamworkAssembly(options: TeamworkAssemblyOptions) {
           question = await pinned(fact.workspace_id, fact.runtime_instance_id).readPendingQuestion(fact)
         }
       }
-      return Response.json({ messages, question }, { headers: { 'Cache-Control': 'no-store' } })
+      return Response.json({ messages, question, run_id: facts[0].run_id, session_id: session, workspace_id: facts[0].workspace_id }, { headers: { 'Cache-Control': 'no-store' } })
     }
     requests.set(request, principal)
     try { return await registration.routes(request) }

@@ -8,6 +8,7 @@ export interface HostSessionViewProps {
   session_id: string
   read_only: true
   agent_type?: string
+  messages: { id: string; role: 'user' | 'assistant'; content: string; created_at: string }[]
   question?: NativeQuestion | null
   onRespond(questionRequestId: string, answers: Record<string, string>): Promise<void>
 }
