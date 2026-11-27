@@ -22,11 +22,21 @@ export function createResourceManager(deps: ResourceDependencies): ResourceManag
   const { repos, afs, clock } = deps
   const review = reviews(s, afs)
   async function allowed(tx: C.Tx, t: C.Task, action: Action, settings: C.PluginSettings) {
-    if ((await repos.activeRuns(tx, t.id)).length) return false
+    const active = await repos.activeRuns(tx, t.id)
+    const member = deps.workspaceId !== undefined && s.workspace(t) !== t.coordinator_id
+    if (!member || !['create', 'mount'].includes(action)) {
+      if (active.length) return false
+    } else {
+      for (const run of active) {
+        const item = run.work_item_id ? await repos.getWorkItem(tx, run.work_item_id) : null
+        if ((item?.assignee_id ?? t.coordinator_id) === s.workspace(t)) return false
+      }
+    }
     if (action === 'unmount' || action === 'revoke')
       return (
         t.status !== 'done' &&
-        (['pause', 'cancel'].includes(t.control_intent) || t.status === 'cancelled')
+        (['pause', 'cancel'].includes(t.control_intent) || t.status === 'cancelled' ||
+          (member && t.control_intent === 'submit_review'))
       )
     if (settings.lifecycle === 'disabled') return false
     if (action === 'seal')
@@ -274,7 +284,7 @@ export function createResourceManager(deps: ResourceDependencies): ResourceManag
           r = C.ResourceSchema.parse({
             id: randomUUID(),
             task_id: task.id,
-            workspace_id: task.coordinator_id,
+            workspace_id: s.workspace(task),
             type: 'mount',
             version: 0,
             external_id: null,

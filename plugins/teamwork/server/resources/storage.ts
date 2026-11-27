@@ -12,6 +12,8 @@ export interface ResourceDependencies {
   queue: QueuePort
   /** Authenticated host/job scope, fixed for this factory's lifetime. */
   ownerId: string
+  /** Scope a member manager to one already authorized workspace. */
+  workspaceId?: string
   /** Transport bound and durable lease, default 30 seconds. */
   timeoutMs?: number
 }
@@ -62,15 +64,12 @@ export function storage(deps: ResourceDependencies) {
     if (!value) fail('not_found', 'Task not found')
     return value
   }
+  const workspace = (t: C.Task) => deps.workspaceId ?? t.coordinator_id
   async function rows(tx: C.Tx, t: C.Task) {
     const values = current(await repos.resources(tx, t.id))
-    // Coordinator layer: this row owns its created object and workspace mount.
-    // Multi-workspace/member resource policies belong to M2.
-    if (
-      values.length > 1 ||
-      values.some((r) => r.type !== 'mount' || r.workspace_id !== t.coordinator_id)
-    )
-      fail('invalid_transition', 'Coordinator resource binding mismatch')
+      .filter(r => r.workspace_id === workspace(t))
+    if (values.length > 1 || values.some(r => r.type !== 'mount'))
+      fail('invalid_transition', 'Workspace resource binding mismatch')
     return values
   }
   async function record(
@@ -191,6 +190,6 @@ export function storage(deps: ResourceDependencies) {
       clearTimeout(timer)
     }
   }
-  return { repos, ownerId, now, task, rows, record, operation, save, intent, bounded, fresh }
+  return { repos, ownerId, now, task, workspace, rows, record, operation, save, intent, bounded, fresh }
 }
 export type Storage = ReturnType<typeof storage>
