@@ -93,8 +93,34 @@ spec:
             - name: AFS_CONFIGMAP
               value: "afs-fuse-config"
             {{- end }}
+            {{- if .Values.teamwork.image }}
+            - name: TEAMWORK_AFS_IMAGE
+              value: {{ .Values.teamwork.image | quote }}
+            - name: TEAMWORK_AFS_FUSE_SECRET
+              value: {{ required "teamwork.fuseSecret is required" .Values.teamwork.fuseSecret | quote }}
+            - name: TEAMWORK_RUNTIME_KEY_FILE
+              value: /etc/teamwork/runtime-key
+            - name: AFS_MANAGED_TLS_CA
+              value: /etc/teamwork/ca.crt
+            - name: AFS_MANAGED_TLS_CERT
+              value: /etc/teamwork/tls.crt
+            - name: AFS_MANAGED_TLS_KEY
+              value: /etc/teamwork/tls.key
+            - name: AFS_MANAGED_CONTROLLER_ADDR
+              value: "teamwork-afs-controller.{{ .Release.Namespace }}.svc:9102"
+          volumeMounts:
+            - name: teamwork-runner
+              mountPath: /etc/teamwork
+              readOnly: true
+            {{- end }}
           resources:
             {{- toYaml .Values.resources | nindent 12 }}
+      {{- if .Values.teamwork.image }}
+      volumes:
+        - name: teamwork-runner
+          secret:
+            secretName: {{ required "teamwork.runnerSecret is required" .Values.teamwork.runnerSecret | quote }}
+      {{- end }}
       {{- with .Values.nodeSelector }}
       nodeSelector:
         {{- toYaml . | nindent 8 }}

@@ -8,15 +8,9 @@ import { registerMemoryTools } from './tools/memory'
 import { registerSandboxTools } from './tools/sandbox'
 import { registerSkillsTools } from './tools/skills'
 
-/**
- * Per-request context resolved by `handleMcpRequest`. `sessionId` and
- * `taskId` come from reverse-resolving `X-Session-Token`; tools that need
- * either can read directly off this object instead of re-parsing headers.
- */
 interface McpRequestContext {
   workspaceId: string
   sessionId: string | null
-  taskId: string | null
   headers: Headers
 }
 
@@ -25,9 +19,9 @@ interface McpRequestContext {
  * — keep this function unaware of specific tool options.
  */
 export function registerTools(server: McpServer, ctx: McpRequestContext) {
-  const { workspaceId, taskId, sessionId, headers } = ctx
+  const { workspaceId, sessionId, headers } = ctx
   registerMemoryTools(server, workspaceId)
-  registerAgentTools(server, workspaceId, taskId, sessionId)
+  registerAgentTools(server, workspaceId, sessionId)
   registerBrowserTools(server, workspaceId)
   registerSandboxTools(server, workspaceId)
   registerSkillsTools(server, workspaceId)

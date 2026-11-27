@@ -1,5 +1,6 @@
 import type * as k8s from '@kubernetes/client-node'
 import type { ComputeResources } from '../types/api'
+import { TEAMWORK_MOUNT_ROOT } from '../types/mount-probe'
 import { WORKSPACE_TOKEN_ENV } from '../types/workspace-token'
 import { type K8sConfig, agentImageFor, defaultCfg } from './config'
 import { isPodReady, workspaceTokenSecretName } from './support'
@@ -82,6 +83,7 @@ export function buildWorkspacePodTemplate(
   pvcName: string,
   resources?: ComputeResources,
   cfg: K8sConfig = defaultCfg,
+  staticWorkspace = true,
 ): k8s.V1PodTemplateSpec {
   // memory-fuse sidecar is unconditional on any cluster that ships the
   // image. The historical per-ws attachment gating was retired in template
@@ -106,6 +108,7 @@ export function buildWorkspacePodTemplate(
     },
   }
 
+  const teamwork = staticWorkspace ? cfg.teamwork : undefined
   const agentContainer: k8s.V1Container = {
     name: 'agent',
     image: agentImageFor(cfg, agentType),
@@ -115,6 +118,14 @@ export function buildWorkspacePodTemplate(
       { name: 'CP_URL', value: cfg.cpServiceUrl },
       { name: 'WORKSPACE_ID', value: workspaceId },
       workspaceTokenEnv,
+      ...(teamwork ? [{
+        name: 'MANAGED_RUNTIME_TOKEN',
+        valueFrom: { secretKeyRef: {
+          name: workspaceTokenSecretName(cfg, workspaceId),
+          key: 'MANAGED_RUNTIME_TOKEN',
+          optional: true,
+        } },
+      }] : []),
       ...(cfg.afs.enabled
         ? [
             { name: 'AFS_CONTROLLER', value: cfg.afs.controllerAddr },
@@ -124,6 +135,9 @@ export function buildWorkspacePodTemplate(
     ],
     volumeMounts: [
       { name: 'workspace', mountPath: '/workspace' },
+      ...(teamwork ? [{
+        name: 'teamwork-mnt', mountPath: TEAMWORK_MOUNT_ROOT, mountPropagation: 'HostToContainer',
+      }] : []),
       ...(cfg.afs.enabled
         ? [{ name: 'afs-mnt', mountPath: '/mnt/afs', mountPropagation: 'HostToContainer' }]
         : []),
@@ -180,9 +194,16 @@ export function buildWorkspacePodTemplate(
   const afsSidecar: k8s.V1Container | undefined = cfg.afs.enabled
     ? {
         name: 'afs-fuse',
-        image: cfg.afs.image,
-        command: ['afs-fuse'],
-        args: ['/etc/afs/fuse-server.toml'],
+        image: teamwork?.afsImage ?? cfg.afs.image,
+        command: teamwork ? ['/bin/sh', '-ec'] : ['afs-fuse'],
+        args: teamwork ? [
+          'umask 077; cat /etc/afs/fuse-server.toml > /tmp/teamwork-afs.toml; ' +
+          'printf "\\n" >> /tmp/teamwork-afs.toml; ' +
+          'cat /etc/afs-teamwork/fuse.toml >> /tmp/teamwork-afs.toml; ' +
+          'printf \'\\nworkspace_id = "%s"\\n\' "$1" >> /tmp/teamwork-afs.toml; ' +
+          'exec afs-fuse /tmp/teamwork-afs.toml',
+          'afs-fuse', workspaceId,
+        ] : ['/etc/afs/fuse-server.toml'],
         env: [
           // Boot-pull endpoint: on sidecar startup the daemon GETs this and
           // re-issues local Mount RPCs for each share. Covers pod-replacement
@@ -204,6 +225,11 @@ export function buildWorkspacePodTemplate(
           { name: 'afs-mnt', mountPath: '/mnt/afs', mountPropagation: 'Bidirectional' },
           { name: 'afs-storage', mountPath: '/data/afs' },
           { name: 'afs-fuse-config', mountPath: '/etc/afs' },
+          ...(teamwork ? [
+            { name: 'teamwork-mnt', mountPath: TEAMWORK_MOUNT_ROOT, mountPropagation: 'Bidirectional' },
+            { name: 'teamwork-executor', mountPath: '/run/afs-teamwork' },
+            { name: 'teamwork-fuse-tls', mountPath: '/etc/afs-teamwork', readOnly: true },
+          ] : []),
           { name: 'dev-fuse', mountPath: '/dev/fuse' },
         ],
       }
@@ -283,10 +309,27 @@ export function buildWorkspacePodTemplate(
       enableServiceLinks: false,
       nodeSelector: cfg.nodeSelector,
       ...(cfg.imagePullSecret ? { imagePullSecrets: [{ name: cfg.imagePullSecret }] } : {}),
+      ...(teamwork ? { initContainers: [{
+        name: 'prepare-teamwork-afs',
+        image: teamwork.afsImage,
+        command: ['/bin/sh', '-ec', 'chmod 0755 /mnt/teamwork; chmod 0700 /run/afs-teamwork'],
+        securityContext: { runAsUser: 0 },
+        volumeMounts: [
+          { name: 'teamwork-mnt', mountPath: TEAMWORK_MOUNT_ROOT },
+          { name: 'teamwork-executor', mountPath: '/run/afs-teamwork' },
+        ],
+      }] } : {}),
       containers: [agentContainer, afsSidecar, memoryFuseSidecar].filter(
         (c): c is k8s.V1Container => !!c,
       ),
-      volumes,
+      volumes: [
+        ...volumes,
+        ...(teamwork ? [
+          { name: 'teamwork-mnt', emptyDir: {} },
+          { name: 'teamwork-executor', emptyDir: {} },
+          { name: 'teamwork-fuse-tls', secret: { secretName: teamwork.fuseSecret, defaultMode: 0o400 } },
+        ] : []),
+      ],
     },
   }
 }
@@ -360,7 +403,7 @@ export function buildStatefulSetSpec(
       // removes the highest ordinal first regardless of this policy.
       podManagementPolicy: 'Parallel',
       selector: { matchLabels: labels },
-      template: buildWorkspacePodTemplate(labels, workspaceId, agentType, pvcName, resources, cfg),
+      template: buildWorkspacePodTemplate(labels, workspaceId, agentType, pvcName, resources, cfg, false),
       // No volumeClaimTemplates: every pod mounts the one shared RWX PVC named
       // in the pod template. See the function doc.
     },

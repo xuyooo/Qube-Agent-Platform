@@ -25,7 +25,6 @@ beforeEach(() => {
       registerTool: (name: string, _config: unknown, handler: never) => handlers.set(name, handler),
     } as unknown as McpServer,
     'caller',
-    null,
     'parent',
   )
   db.getLatestAgentCall.mockResolvedValue(null)

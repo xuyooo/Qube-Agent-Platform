@@ -12,8 +12,6 @@ interface DispatchChatTurnOpts {
   /** Raw `Accept` header, consulted only when neither `mode` nor `stream` is set. */
   acceptHeader: string | undefined
   callerUserId: string
-  /** Teamwork coordinator turns pass the task id; plain workspace chat omits it. */
-  taskId?: string | null
 }
 
 function jsonResponse(obj: unknown, status: number): Response {
@@ -24,9 +22,8 @@ function jsonResponse(obj: unknown, status: number): Response {
 }
 
 /**
- * Shared chat dispatch for both `POST /api/workspaces/:id/chat` and the
- * teamwork coordinator `POST /teamwork/:id/chat`. The caller resolves +
- * authorizes the workspace; this owns mode selection, the agent turn, and
+ * Dispatches an authorized workspace chat turn. This owns mode selection,
+ * the agent turn, and
  * the three response shapes:
  *
  *   - stream → the intercepted SSE Response, verbatim
@@ -37,7 +34,7 @@ function jsonResponse(obj: unknown, status: number): Response {
  * of mode.
  */
 export async function dispatchChatTurn(opts: DispatchChatTurnOpts): Promise<Response> {
-  const { workspace, body, acceptHeader, callerUserId, taskId } = opts
+  const { workspace, body, acceptHeader, callerUserId } = opts
   const mode = resolveChatMode(body, acceptHeader)
   const sessionId = body.session_id ?? null
 
@@ -48,7 +45,6 @@ export async function dispatchChatTurn(opts: DispatchChatTurnOpts): Promise<Resp
     images: body.images ?? null,
     source: body.source,
     callerUserId,
-    taskId: taskId ?? null,
   })
 
   const ct = sseResponse.headers.get('Content-Type') ?? ''

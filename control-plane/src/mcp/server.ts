@@ -7,7 +7,6 @@ import {
 import type { McpSessionContext } from '../../../internal/types/plugin-extensions.js'
 import { resolveToken } from '../lib/session-token'
 import { pool } from '../services/db/pool'
-import { findTaskBySession, getTeamworkTask } from '../services/db/teamwork'
 import { verifyWorkspaceToken } from '../services/db/workspace-tokens'
 import { readSessionOwnership } from '../services/execution/session-ownership'
 import { mcpScopeRegistry } from './scope-registry'
@@ -56,12 +55,8 @@ export async function handleMcpRequest(request: Request): Promise<Response> {
     return errorResponse(404, 'Workspace not found')
   }
 
-  // `X-Session-Token` carries the CP-minted proxy id for this session. We
-  // reverse-resolve it to a session_id (and, transitively, a task_id via
-  // teamwork_sessions) so individual tools can scope their behaviour
-  // without the agent having to carry session/task semantics in headers.
+  // The CP-minted session token binds the workspace and the active turn.
   let sessionId: string | null = null
-  let taskId: string | null = null
   let managedContext: McpSessionContext | null = null
   const tokenHeader = request.headers.get('x-session-token')
   if (tokenHeader) {
@@ -95,26 +90,6 @@ export async function handleMcpRequest(request: Request): Promise<Response> {
     } catch {
       return errorResponse(503, 'Session scope is unavailable')
     }
-    if (sessionId && !managedContext) {
-      taskId = await findTaskBySession(sessionId).catch((e) => {
-        console.warn(`[mcp] findTaskBySession failed session=${sessionId}:`, e)
-        return null
-      })
-      if (taskId) {
-        // Defensive: confirm the task is still coordinated by this workspace
-        // before granting task-scoped reach (mirrors the old X-Task-Id
-        // validation). A failed check silently drops the task context.
-        try {
-          const task = await getTeamworkTask(taskId)
-          if (!task || task.coordinator_workspace_id !== workspaceId) {
-            taskId = null
-          }
-        } catch (e) {
-          console.warn(`[mcp] task validation failed task=${taskId} workspace=${workspaceId}:`, e)
-          taskId = null
-        }
-      }
-    }
   }
 
   const server = new McpServer({
@@ -133,7 +108,6 @@ export async function handleMcpRequest(request: Request): Promise<Response> {
     registerTools(server, {
       workspaceId,
       sessionId,
-      taskId,
       headers: request.headers,
     })
   }

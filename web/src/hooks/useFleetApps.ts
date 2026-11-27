@@ -12,7 +12,6 @@ import {
   ServiceTokensApp,
   TagsApp,
   TeamsApp,
-  TeamworkApp,
 } from '@/components/shell/apps/wsApps'
 import { useAuth } from '@/contexts/AuthContext'
 import type { AppComponentProps, AppDefinition } from '@/lib/app-registry'
@@ -106,14 +105,6 @@ export function useFleetApps(): AppDefinition[] {
       Component: MemoryStoresApp,
       group: 'capability',
     })
-    apps.push({
-      id: 'teamwork',
-      label: t('pages.workspace.tabs.teamwork'),
-      Component: TeamworkApp,
-      group: 'agent',
-      badge: 'preview',
-    })
-
     // Connection — agent-facing integrations
     apps.push({
       id: 'connectors',

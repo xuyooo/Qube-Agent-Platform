@@ -51,7 +51,7 @@ import svcProtocolRoutes from './routes/svc'
 import systemWorkspacesRoutes from './routes/system-workspaces'
 import tagsRoutes from './routes/tags'
 import teamsRoutes from './routes/teams'
-import teamworkRoutes from './routes/teamwork'
+import { serveTeamwork } from './teamwork-production'
 import templatesRoutes from './routes/templates'
 import transfersRoutes from './routes/transfers'
 import wecomAuthRoutes from './routes/wecom-auth'
@@ -345,7 +345,8 @@ app.route('/api/service-tokens', serviceTokenRoutes)
 app.route('/api/shares', sharesRoutes)
 app.route('/api/tags', tagsRoutes)
 app.route('/api/teams', teamsRoutes)
-app.route('/api/teamwork', teamworkRoutes)
+app.all('/api/teamwork', c => serveTeamwork(c.req.raw, c.get('user')))
+app.all('/api/teamwork/*', c => serveTeamwork(c.req.raw, c.get('user')))
 app.route('/api/invites', invitesRoutes)
 app.route('/api/transfers', transfersRoutes)
 app.route('/api/batch-runs', batchRunRoutes)

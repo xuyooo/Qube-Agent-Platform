@@ -60,7 +60,6 @@ beforeEach(() => {
       },
     } as unknown as McpServer,
     'caller',
-    null,
     'parent',
   )
   mocks.getWorkspace.mockResolvedValue({ id: 'caller', user_id: 'u' })

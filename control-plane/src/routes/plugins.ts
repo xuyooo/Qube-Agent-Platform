@@ -66,6 +66,9 @@ async function changePlugin(
 ): Promise<Response | undefined> {
   try {
     const guard = pluginGuardRegistry.get(id)
+    if (id === 'teamwork' && !guard) {
+      return c.json({ error: 'Teamwork service unavailable', code: 'unavailable' }, 503)
+    }
     const result = guard
       ? await guard.mutate({
           principal: { id: c.get('user').sub, role: 'admin' },

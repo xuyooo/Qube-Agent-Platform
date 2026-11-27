@@ -74,6 +74,9 @@ spec:
     spec:
       serviceAccountName: ${APP_PREFIX}-cp
       terminationGracePeriodSeconds: 150
+      volumes:
+        - name: teamwork-service-credentials
+          secret: { secretName: teamwork-cp-credentials, optional: true }
       containers:
         - name: control-plane
           image: ${PLATFORM_IMAGE_PREFIX}-cp:${IMAGE_TAG}
@@ -81,6 +84,10 @@ spec:
           ports:
             - containerPort: 3000
               name: http
+          envFrom:
+            - configMapRef: { name: teamwork-cp-settings, optional: true }
+          volumeMounts:
+            - { name: teamwork-service-credentials, mountPath: /etc/teamwork, readOnly: true }
           env:
             - name: PORT
               value: "3000"

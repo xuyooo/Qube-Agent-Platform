@@ -12,6 +12,7 @@ import { startAgentCallSweep } from './services/chat/agent-call-delivery'
 import { executeChat } from './services/chat/executeChat'
 import { initDb, pool } from './services/db/pool'
 import { initNotificationQueue } from './services/notifications/queue'
+import { startTeamwork, stopTeamwork } from './teamwork-production'
 
 setGlobalDispatcher(new EnvHttpProxyAgent())
 
@@ -40,7 +41,7 @@ for (const sig of ['SIGTERM', 'SIGINT'] as const) {
     // With recovery picking up orphan sessions on the next CP boot, drain no
     // longer needs to wait minutes for turns to reach session.ended — it
     // only owes callers a short grace period to flush in-flight DB writes.
-    await drainActiveStreams(5_000)
+    await Promise.allSettled([drainActiveStreams(5_000), stopTeamwork()])
     console.log('[CP] Streams drained, shutting down')
     await pool.end()
     process.exit(0)
@@ -55,7 +56,7 @@ if (process.env.DISABLE_RECONCILE === '1') {
 } else {
   startReconcileLoop()
 }
-await startJobQueue()
+await startTeamwork(await startJobQueue())
 await initNotificationQueue()
 await initSkillReloadQueue()
 

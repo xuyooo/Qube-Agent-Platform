@@ -61,12 +61,19 @@ spec:
         app: ${APP_PREFIX}-env-runner-k8s
     spec:
       serviceAccountName: ${APP_PREFIX}-env-runner-k8s
+      volumes:
+        - name: teamwork-service-credentials
+          secret: { secretName: teamwork-runner-credentials, optional: true }
       containers:
         - name: env-runner-k8s
           image: ${PLATFORM_IMAGE_PREFIX}-env-runner-k8s:${IMAGE_TAG}
           imagePullPolicy: Always
           # Provider config MUST match control-plane.yaml exactly, so both build
           # byte-identical workspace pods. Keep this block in sync.
+          envFrom:
+            - configMapRef: { name: teamwork-runner-settings, optional: true }
+          volumeMounts:
+            - { name: teamwork-service-credentials, mountPath: /etc/teamwork, readOnly: true }
           env:
             - name: K8S_NAMESPACE
               value: "${NAMESPACE}"

@@ -25,7 +25,7 @@ export type TeamworkAssemblyOptions = AfsAssembly & {
   runtime: {
     /** Host-owned address/secret directory. A current placement is for preparation only. */
     select(workspaceId: string): Promise<RuntimePlacement | null>
-    lookup(workspaceId: string, instanceId: string): RuntimePlacement | null
+    lookup(workspaceId: string, instanceId: string): RuntimePlacement | null | Promise<RuntimePlacement | null>
     list(): Promise<RuntimePlacement[]>
   }
   verifyResolution: ExecutionDependencies['verifyResolution']
@@ -102,9 +102,9 @@ export async function createTeamworkAssembly(options: TeamworkAssemblyOptions) {
   const shutdown = new AbortController()
   const requests = new WeakMap<Request, Principal>()
   const active = new Set<Promise<Response>>()
-  function pinned(workspaceId: string, instanceId: string | null) {
+  async function pinned(workspaceId: string, instanceId: string | null) {
     if (!instanceId) return runtimeUnavailable()
-    const placement = runtime.lookup(workspaceId, instanceId)
+    const placement = await runtime.lookup(workspaceId, instanceId)
     if (!placement || placement.workspaceId !== workspaceId || placement.instanceId !== instanceId) {
       return runtimeUnavailable()
     }
@@ -131,10 +131,18 @@ export async function createTeamworkAssembly(options: TeamworkAssemblyOptions) {
         return rowCount === 1
       },
     },
-    runtimeFor: (workspace, instance) => pinned(workspace, instance).port,
+    runtimeFor(workspace, instance) {
+      return {
+        capabilities: async () => (await pinned(workspace, instance)).port.capabilities(),
+        dispatch: async input => (await pinned(workspace, instance)).port.dispatch(input),
+        lookup: async input => (await pinned(workspace, instance)).port.lookup(input),
+        fence: async input => (await pinned(workspace, instance)).port.fence(input),
+        interrupt: async input => (await pinned(workspace, instance)).port.interrupt(input),
+      }
+    },
     responses: {
-      isPending: (fact, requestId) => pinned(fact.workspace_id, fact.runtime_instance_id).responses.isPending(fact, requestId),
-      respond: (fact, input) => pinned(fact.workspace_id, fact.runtime_instance_id).responses.respond(fact, input),
+      isPending: async (fact, requestId) => (await pinned(fact.workspace_id, fact.runtime_instance_id)).responses.isPending(fact, requestId),
+      respond: async (fact, input) => (await pinned(fact.workspace_id, fact.runtime_instance_id)).responses.respond(fact, input),
     },
     verifyResolution: options.verifyResolution,
     onBackgroundError: options.onBackgroundError,
@@ -255,7 +263,7 @@ export async function createTeamworkAssembly(options: TeamworkAssemblyOptions) {
           id: `${fact.id}:result`, role: 'assistant', content: fact.result, blocks: [], created_at: fact.ended_at ?? fact.last_event_at,
         })
         if (row.current && fact.status === 'waiting_input') {
-          question = await pinned(fact.workspace_id, fact.runtime_instance_id).readPendingQuestion(fact)
+          question = await (await pinned(fact.workspace_id, fact.runtime_instance_id)).readPendingQuestion(fact)
         }
       }
       return Response.json({ messages, question, run_id: facts[0].run_id, session_id: session, workspace_id: facts[0].workspace_id }, { headers: { 'Cache-Control': 'no-store' } })

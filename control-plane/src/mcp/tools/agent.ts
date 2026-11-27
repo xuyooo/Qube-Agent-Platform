@@ -47,7 +47,6 @@ import {
   updateSessionActivity,
   updateSessionStats,
 } from '../../services/db/sessions'
-import { addTeamworkSession, resolveRosterMemberBySlug } from '../../services/db/teamwork'
 import {
   getWorkspace,
   getWorkspaceConfig,
@@ -629,17 +628,12 @@ function runSubAgentTurn(
 export function registerAgentTools(
   server: McpServer,
   workspaceId: string,
-  taskId: string | null,
   sessionId: string | null,
 ) {
   // `sessionId` is the calling session, resolved upstream from the session
   // token. When it takes deliveries (see `resolveDeliveryTarget`), a call that
   // outlives its tool call is tracked and its result posted back to it.
   //
-  // `taskId` (when set) was validated upstream in `handleMcpRequest` to belong
-  // to a teamwork task that this workspace coordinates. call_agent uses it to
-  // widen slug resolution to roster members (notably own-private workspaces
-  // that the global visibility rules would reject).
   server.registerTool(
     'call_agent',
     {
@@ -694,16 +688,7 @@ Examples:
           return textResult('Error: Caller workspace not found')
         }
 
-        let target = await resolveWorkspaceBySlug(slug, callerWorkspace.user_id)
-        // Teamwork fallback: when running in a task context, the caller can
-        // also reach own-private roster members that the global visibility
-        // rules just rejected. Cross-user public agents are already handled
-        // by resolveWorkspaceBySlug above, so this path only widens reach
-        // into the caller's own private workspaces explicitly added to the
-        // task roster.
-        if (!target && taskId) {
-          target = await resolveRosterMemberBySlug(slug, callerWorkspace.user_id, taskId)
-        }
+        const target = await resolveWorkspaceBySlug(slug, callerWorkspace.user_id)
         if (!target) {
           return textResult(`Error: No agent found with slug "${slug}" (check visibility settings)`)
         }
@@ -788,12 +773,6 @@ Examples:
           return textResult(`Error: Agent "${slug}" returned status ${chatResp.status}`)
         }
 
-        // Teamwork: tag the sub-session as a member of the caller's task so
-        // the UI can list / open it without round-tripping through the
-        // coord chat's tool_result JSON. Registration is enqueued inside
-        // runSubAgentTurn's SerialQueue *after* createSession commits, so
-        // the FK to sessions(id) is satisfied. parent_session_id stays
-        // null for now (we don't carry caller session_id by design).
         const targetWorkspaceId = target.id
         const trackCall = async (sid: string) => {
           if (!delivery) return
@@ -812,13 +791,6 @@ Examples:
           // A new sub-session is tracked from the moment it exists, so the
           // turn's end always finds the call to record its outcome on.
           if (!session_id) await trackCall(sid)
-          if (!taskId) return
-          await addTeamworkSession(taskId, sid, 'member', null).catch((e) => {
-            console.error(
-              `[call_agent] Failed to register member session task=${taskId} slug=${slug}:`,
-              e,
-            )
-          })
         }
 
         const handle = runSubAgentTurn(

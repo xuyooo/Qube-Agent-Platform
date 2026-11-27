@@ -21,7 +21,6 @@ import {
   Database,
   FolderOpen,
   Globe,
-  Handshake,
   History,
   Key,
   KeyRound,
@@ -147,7 +146,6 @@ const APP_KEYWORDS_EN: Record<string, string> = {
   tags: 'tags label',
   activity: 'activity inbox',
   'memory-stores': 'memory stores',
-  teamwork: 'teamwork collaboration',
 }
 
 // Gather a keyword key's value across every loaded locale, so search stays
@@ -562,7 +560,6 @@ const APP_ICONS: Record<string, LucideIcon> = {
   tags: Tag,
   activity: Activity,
   'memory-stores': Database,
-  teamwork: Handshake,
 }
 
 function Row({ item, onSelect }: RowProps) {

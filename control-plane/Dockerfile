@@ -43,7 +43,9 @@ COPY plugins/teamwork/package.json plugins/teamwork/package-lock.json /app/plugi
 RUN cd /app/plugins/teamwork && npm ci --ignore-scripts
 COPY plugins/teamwork/contracts /app/plugins/teamwork/contracts
 COPY plugins/teamwork/web /app/plugins/teamwork/web
+COPY plugins/teamwork/plugin.json /app/plugins/teamwork/plugin.json
 COPY plugins/teamwork/server/ports.ts /app/plugins/teamwork/server/ports.ts
+RUN cd /app/plugins/teamwork && npm run build:web
 
 # Build-time environment for vite — these are baked into the bundle.
 # Each is optional; unset means the corresponding feature degrades gracefully
@@ -146,6 +148,8 @@ RUN node dist/teamwork-contract-smoke.js
 COPY control-plane/migrations ./migrations
 COPY control-plane/proto ./proto
 COPY --from=frontend-builder /app/web/dist ./web/dist
+COPY --from=frontend-builder /app/plugins/teamwork/dist/teamwork.js ./teamwork/teamwork.js
+COPY plugins/teamwork/plugin.json plugins/teamwork/templates/coordinator.json ./teamwork/
 
 # Stamp the build version into the runtime env so /api/version can serve it.
 ARG GIT_SHA=dev

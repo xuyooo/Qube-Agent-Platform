@@ -105,6 +105,9 @@ export PAUSE_IMAGE="${PAUSE_IMAGE:-registry.k8s.io/pause:3.9}"
 # independently of the platform, so it lives outside ${REGISTRY}/${IMAGE_TAG}.
 # Default to its public image; an offline/mirrored install overrides this.
 export AFS_IMAGE="${AFS_IMAGE:-ghcr.io/xuyooo/afs:latest}"
+export TEAMWORK_AFS_IMAGE="${TEAMWORK_AFS_IMAGE:-}"
+export TEAMWORK_AFS_STORAGE_CLASS="${TEAMWORK_AFS_STORAGE_CLASS:-}"
+export TEAMWORK_AFS_STORAGE_SIZE="${TEAMWORK_AFS_STORAGE_SIZE:-50Gi}"
 
 # Resolve AGENT_IMAGE_PREFIX if it references REGISTRY
 AGENT_IMAGE_PREFIX="${AGENT_IMAGE_PREFIX:-${PLATFORM_IMAGE_PREFIX}-agent}"
@@ -362,7 +365,7 @@ render_manifests() {
   VARS+='${IMAGE_PULL_SECRET}'
   VARS+='${POSTGRES_IMAGE}${GOTENBERG_IMAGE}${COTURN_IMAGE}${NFS_SERVER_IMAGE}'
   VARS+='${RUNTIME_NODE_IMAGE}${RUNTIME_PYTHON_IMAGE}${RUNTIME_GOLANG_IMAGE}${PAUSE_IMAGE}'
-  VARS+='${AFS_IMAGE}'
+  VARS+='${AFS_IMAGE}${TEAMWORK_AFS_IMAGE}${TEAMWORK_AFS_STORAGE_CLASS}${TEAMWORK_AFS_STORAGE_SIZE}'
   VARS+='${PG_USERNAME}${PG_PASSWORD}${PG_USERNAME_ENC}${PG_PASSWORD_ENC}${PG_INSTANCES}${PG_STORAGE_SIZE}${PG_STORAGE_CLASS}'
   VARS+='${NFS_SERVER}${NFS_PATH}${NFS_STORAGE_CLASS}'
   VARS+='${JWT_SECRET}${CREDENTIAL_ENCRYPTION_KEY}${PLATFORM_SERVICE_KEY}'
@@ -849,6 +852,11 @@ apply_manifests() {
   # control-plane only writes desired state to workspace_placements, the runner
   # reconciles it into Deployments. Without it, workspaces never start. Apply it
   # before control-plane so the runner is watching before placements are written.
+  if [ -n "$TEAMWORK_AFS_IMAGE" ]; then
+    [[ "$TEAMWORK_AFS_IMAGE" =~ @sha256:[a-f0-9]{64}$ ]] || die "Teamwork AFS image must use a sha256 digest."
+    [ -n "$TEAMWORK_AFS_STORAGE_CLASS" ] || die "Set TEAMWORK_AFS_STORAGE_CLASS to an exclusive disk class."
+    kapply -f "$RENDERED_DIR/teamwork-afs.yaml"
+  fi
   kapply -f "$RENDERED_DIR/env-runner-k8s.yaml"
   kapply -f "$RENDERED_DIR/control-plane.yaml"
   if [ "$SANDBOX_ENABLED" = "true" ]; then

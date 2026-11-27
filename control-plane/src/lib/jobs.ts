@@ -23,7 +23,8 @@ export async function startJobQueue() {
     })
     .catch(() => {})
 
-  console.log('[Jobs] pg-boss started (send-only, worker runs in scheduler)')
+  console.log('[Jobs] pg-boss started')
+  return boss
 }
 
 export interface JobTrigger {

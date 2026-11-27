@@ -46,7 +46,7 @@ export function managedAfsAddress(request: ManagedAfsRequest, env: NodeJS.Proces
   const namespace = env.K8S_NAMESPACE || 'default'
   return request.method === 'ApplyAttachment'
     ? 'tos-' + request.workspaceId + '.' + namespace + '.svc:9103'
-    : env.AFS_MANAGED_CONTROLLER_ADDR || 'afs-controller.' + namespace + '.svc:9102'
+    : env.AFS_MANAGED_CONTROLLER_ADDR || 'teamwork-afs-controller.' + namespace + '.svc:9102'
 }
 
 export function managedAfsReply(request: ManagedAfsRequest, raw: unknown): unknown {

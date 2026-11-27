@@ -48,7 +48,6 @@ vi.mock('../db/messages', () => ({
   addMessage: vi.fn().mockResolvedValue({ id: 'm1' }),
   insertUserMessageBlocks: vi.fn().mockResolvedValue(undefined),
 }))
-vi.mock('../db/teamwork', () => ({ addTeamworkSession: vi.fn().mockResolvedValue(undefined) }))
 vi.mock('../db/workspaces', () => ({ getWorkspace: vi.fn() }))
 vi.mock('../../lib/sse', () => ({
   createInterceptedSSEResponse: vi.fn().mockReturnValue(new Response('ok')),
