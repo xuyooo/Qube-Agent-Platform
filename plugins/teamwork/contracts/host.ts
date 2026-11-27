@@ -1,15 +1,8 @@
 import type { ComponentType } from 'react'
 import { z } from 'zod'
-import type { NativeQuestion } from '../../../internal/types/native-execution.js'
+import type { HostSessionViewProps } from '../../../internal/types/plugin-extensions.js'
 
-export interface HostSessionViewProps {
-  workspace_id: string
-  session_id: string
-  read_only: true
-  agent_type?: string
-  question?: NativeQuestion | null
-  onRespond(questionRequestId: string, answers: Record<string, string>): Promise<void>
-}
+export type { HostSessionViewProps } from '../../../internal/types/plugin-extensions.js'
 export type HostSessionView = ComponentType<HostSessionViewProps>
 export const PluginManifestSchema = z.strictObject({
   id: z.literal('teamwork'),

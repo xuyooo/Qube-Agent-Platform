@@ -1,5 +1,16 @@
 import { z } from 'zod'
+import type { NativeQuestion } from './native-execution.js'
 import { SessionTurnOwnerSchema } from './managed-session.js'
+
+/** Read-only host surface. The plugin owns any domain identity for responses. */
+export interface HostSessionViewProps {
+  workspace_id: string
+  session_id: string
+  read_only: true
+  agent_type?: string
+  question?: NativeQuestion | null
+  onRespond(questionRequestId: string, answers: Record<string, string>): Promise<void>
+}
 
 /** Populated by server authentication, never parsed from an untrusted request body. */
 export const AuthenticatedPrincipalSchema = z.strictObject({

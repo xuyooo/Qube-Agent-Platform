@@ -4,7 +4,7 @@ import { AskUserQuestionPanel, Transcript, toChatMessage } from '@qap/ui-sdk'
 import { useQuery } from '@tanstack/react-query'
 import { useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import type { HostSessionViewProps } from '../../../../plugins/teamwork/contracts/host'
+import type { HostSessionViewProps } from '../../../../internal/types/plugin-extensions'
 
 function Question({ question, onRespond }: Pick<HostSessionViewProps, 'onRespond'> & {
   question: NonNullable<HostSessionViewProps['question']>
