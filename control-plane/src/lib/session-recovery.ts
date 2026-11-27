@@ -17,7 +17,9 @@ import { resolveAgentAddress } from './workspace-address'
  */
 export async function recoverOrphanedSessions() {
   const { rows } = await pool.query<{ id: string; workspace_id: string }>(
-    "SELECT id, workspace_id FROM sessions WHERE status = 'active' AND chat_status = 'agent'",
+    `SELECT id, workspace_id FROM sessions
+       WHERE status = 'active' AND chat_status = 'agent'
+       AND NOT EXISTS (SELECT 1 FROM managed_sessions m WHERE m.session_id = sessions.id)`,
   )
 
   if (rows.length === 0) return

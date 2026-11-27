@@ -1,6 +1,7 @@
 import type { Context, Hono } from 'hono'
 import * as E from '../../../internal/types/managed-execution.js'
 import * as M from '../../../internal/types/mount-probe.js'
+import * as Q from '../../../internal/types/native-execution.js'
 import { authenticateManaged, managedConfigured, managedWorkspaceId, runtimeInstanceId } from './managed-security.js'
 import { createManagedRuntime, RuntimeError } from './managed-runtime.js'
 import { observeMount } from './mount-probe.js'
@@ -30,6 +31,8 @@ type RuntimeReply =
   | E.RuntimeExecutionFact
   | E.RuntimeFenceOutcome
   | E.RuntimeInterruptOutcome
+  | { pending: boolean }
+  | { accepted: boolean }
 
 async function execute(c: Context, action: () => Promise<RuntimeReply>) {
   try { return c.json(await action()) }
@@ -99,6 +102,32 @@ export function registerManagedRoutes(app: Hono) {
       return execute(c, () => managedRuntime.port.interrupt(parsed.data))
     })
   }
+  app.get(Q.RUNTIME_QUESTION_ROUTE, async c => {
+    const denied = authenticate(c)
+    if (denied) return denied
+    const query = params(c)
+    const input = Q.RuntimeQuestionTargetSchema.safeParse(query && {
+      ...query, dispatch_key: c.req.param('key'),
+    })
+    if (!input.success || !query || Object.hasOwn(query, 'dispatch_key') || c.req.raw.body !== null) {
+      return error(c, 400, 'invalid_request')
+    }
+    return execute(c, async () => ({ pending: managedRuntime.nativeResponses.pending(input.data) !== null }))
+  })
+
+  app.post(Q.RUNTIME_QUESTION_ROUTE, async c => {
+    const denied = authenticate(c)
+    if (denied) return denied
+    let body: unknown
+    try { body = await c.req.json() } catch { return error(c, 400, 'invalid_request') }
+    const input = Q.RuntimeQuestionReplySchema.safeParse(body)
+    if (!input.success || input.data.dispatch_key !== c.req.param('key') || new URL(c.req.url).search) {
+      return error(c, 400, 'invalid_request')
+    }
+    const { response_id, answers, ...target } = input.data
+    return execute(c, async () => ({ accepted: managedRuntime.nativeResponses.respond(target, response_id, answers) }))
+  })
+
   app.get(M.MOUNT_PROBE_ROUTE, async c => {
     const denied = authenticate(c, true); if (denied) return denied
     const query = params(c)

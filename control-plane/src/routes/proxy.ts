@@ -4,7 +4,7 @@ import type { AppEnv } from '../lib/types'
 import { canAccessWorkspace } from '../lib/workspace-access'
 import { resolveAgentAddress } from '../lib/workspace-address'
 import { chatTurnHooks } from '../services/chat/executeChat'
-import { transitionSessionStatus } from '../services/db/sessions'
+import { getSession, isManagedSession, transitionSessionStatus } from '../services/db/sessions'
 import { getWorkspace } from '../services/db/workspaces'
 
 /**
@@ -56,6 +56,12 @@ export function createProxyRoutes() {
       return c.json({ error: 'Workspace not found' }, 404)
     }
 
+    if (sessionId) {
+      const session = await getSession(sessionId)
+      if (!session || session.workspace_id !== workspaceId || await isManagedSession(sessionId)) {
+        return c.json({ error: 'No active stream' }, 404)
+      }
+    }
     const response = createReconnectSSEResponse(workspaceId, sessionId)
     if (!response) {
       return c.json({ error: 'No active stream' }, 404)
@@ -71,6 +77,9 @@ export function createProxyRoutes() {
   proxy.all('/agent/:workspaceId/*', async (c) => {
     const workspaceId = c.req.param('workspaceId')
     const agentPath = c.req.path.replace(`/_proxy/agent/${workspaceId}`, '')
+    if (/^\/(chat|executions)(?:\/|$)/.test(agentPath) || /^\/mounts\/[^/]+\/probe$/.test(agentPath)) {
+      return c.json({ error: 'Agent path not available' }, 404)
+    }
 
     const currentUser = c.get('user')
     const workspace = await getWorkspace(workspaceId)
@@ -88,9 +97,14 @@ export function createProxyRoutes() {
     // Most proxied paths act on a session (/sessions/:sid/reconnect, /respond,
     // /pending-question); skills/* and the like are workspace-scoped (null).
     const sessionMatch = agentPath.match(/^\/sessions\/([^/]+)(?:\/|$)/)
-    const address = resolveAgentAddress(workspace.id, {
-      sessionId: sessionMatch ? decodeURIComponent(sessionMatch[1]) : null,
-    })
+    const sessionId = sessionMatch ? decodeURIComponent(sessionMatch[1]) : null
+    if (sessionId) {
+      const session = await getSession(sessionId)
+      if (!session || session.workspace_id !== workspace.id || await isManagedSession(sessionId)) {
+        return c.json({ error: 'Session not found' }, 404)
+      }
+    }
+    const address = resolveAgentAddress(workspace.id, { sessionId })
     const reqUrl = new URL(c.req.url)
     const targetUrl = `${address}${agentPath}${reqUrl.search}`
 

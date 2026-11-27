@@ -41,6 +41,7 @@ import {
 import {
   createSession,
   getSession,
+  isManagedSession,
   sessionHasLiveTurn,
   transitionSessionStatus,
   updateSessionActivity,
@@ -733,6 +734,9 @@ Examples:
           if (existing.caller_workspace_id !== workspaceId) {
             return textResult('Error: This session was not invoked by the calling workspace')
           }
+          if (await isManagedSession(session_id)) {
+            return textResult('Error: Managed Session requires execution identity')
+          }
           if (existing.status !== 'active') {
             return textResult(
               `Error: session_id "${session_id}" is not active (status=${existing.status})`,
@@ -930,6 +934,9 @@ You only need this when call_agent returned \`delivery: "poll"\`. With \`deliver
 
         if (session.workspace_id !== workspaceId && session.caller_workspace_id !== workspaceId) {
           return textResult('Error: Session is not accessible to the calling workspace')
+        }
+        if (await isManagedSession(session_id)) {
+          return textResult('Error: Managed Session requires execution identity')
         }
         const call = sessionId ? await getLatestAgentCall(session_id, sessionId) : null
         let status: AgentResultStatus

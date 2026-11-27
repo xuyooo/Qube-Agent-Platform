@@ -152,8 +152,7 @@ export function createManagedRuntime() {
   return {
     dispatch,
     port,
-    // Trusted internal capability only; no new HTTP protocol. P2 must authenticate
-    // the transport and bind all these fields before exposing this to Core.
+    // Managed HTTP authenticates callers before these execution-bound checks.
     nativeResponses: {
       pending(input: NativeTarget) {
         const question = native(input)?.turn.pending

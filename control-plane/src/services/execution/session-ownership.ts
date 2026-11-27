@@ -1,6 +1,6 @@
 import {
   ManagedSessionBindingSchema, type ManagedSessionBinding,
-} from '../../../../../internal/types/managed-session.js'
+} from '../../../../internal/types/managed-session.js'
 import type { ExecutionTx } from './types.js'
 
 /** Trusted Core/P2 lookup, not a user-facing read API. Normal authorization

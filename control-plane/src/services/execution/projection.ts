@@ -1,6 +1,6 @@
 import {
   RuntimeExecutionFactSchema, type RuntimeExecutionFact,
-} from '../../../../../internal/types/managed-execution.js'
+} from '../../../../internal/types/managed-execution.js'
 import { save, terminal, type ExecutionRecord } from './repository.js'
 import { conflict, type ExecutionTx } from './types.js'
 

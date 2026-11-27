@@ -4,9 +4,13 @@ import {
   ListResourceTemplatesRequestSchema,
   ListResourcesRequestSchema,
 } from '@modelcontextprotocol/sdk/types.js'
+import type { McpSessionContext } from '../../../internal/types/plugin-extensions.js'
 import { resolveToken } from '../lib/session-token'
+import { pool } from '../services/db/pool'
 import { findTaskBySession, getTeamworkTask } from '../services/db/teamwork'
 import { verifyWorkspaceToken } from '../services/db/workspace-tokens'
+import { readSessionOwnership } from '../services/execution/session-ownership'
+import { mcpScopeRegistry } from './scope-registry'
 import { registerTools } from './tools'
 
 function errorResponse(status: number, error: string): Response {
@@ -56,24 +60,42 @@ export async function handleMcpRequest(request: Request): Promise<Response> {
   // reverse-resolve it to a session_id (and, transitively, a task_id via
   // teamwork_sessions) so individual tools can scope their behaviour
   // without the agent having to carry session/task semantics in headers.
-  // A missing or unknown token is not fatal — tools degrade to
-  // workspace-level (same as a non-teamwork, non-session-aware chat).
   let sessionId: string | null = null
   let taskId: string | null = null
+  let managedContext: McpSessionContext | null = null
   const tokenHeader = request.headers.get('x-session-token')
   if (tokenHeader) {
-    const record = await resolveToken(tokenHeader).catch((e) => {
-      console.warn(`[mcp] resolveToken failed token=${tokenHeader}:`, e)
-      return null
-    })
-    if (record && record.workspaceId === workspaceId) {
+    try {
+      const record = await resolveToken(tokenHeader)
+      if (!record || record.workspaceId !== workspaceId) {
+        return errorResponse(404, 'Session not found')
+      }
       sessionId = record.sessionId
-    } else if (record) {
-      console.warn(
-        `[mcp] X-Session-Token workspace mismatch token=${tokenHeader} expected=${workspaceId} actual=${record.workspaceId}`,
-      )
+      if (sessionId) {
+        const ownership = await readSessionOwnership(pool, sessionId)
+        if (ownership.exists && ownership.binding) {
+          const binding = ownership.binding
+          if (binding.workspace_id !== workspaceId || binding.owner.owner_id !== principal.userId) {
+            return errorResponse(404, 'Session not found')
+          }
+          if (!binding.execution_id || record.executionId !== binding.execution_id) {
+            return errorResponse(409, 'Managed execution is not active')
+          }
+          managedContext = {
+            principal: { id: principal.userId, role: 'service' },
+            workspace_id: workspaceId,
+            session_id: sessionId,
+            ownership: { turn_owner: 'orchestrator', owner: binding.owner },
+            execution_id: binding.execution_id,
+          }
+        } else if (record.executionId) {
+          return errorResponse(404, 'Session not found')
+        }
+      }
+    } catch {
+      return errorResponse(503, 'Session scope is unavailable')
     }
-    if (sessionId) {
+    if (sessionId && !managedContext) {
       taskId = await findTaskBySession(sessionId).catch((e) => {
         console.warn(`[mcp] findTaskBySession failed session=${sessionId}:`, e)
         return null
@@ -99,12 +121,22 @@ export async function handleMcpRequest(request: Request): Promise<Response> {
     name: 'tos-platform',
     version: '0.1.0',
   })
-  registerTools(server, {
-    workspaceId,
-    sessionId,
-    taskId,
-    headers: request.headers,
-  })
+  if (managedContext) {
+    try {
+      const scope = await mcpScopeRegistry.resolve(managedContext)
+      if (!scope) return errorResponse(403, 'No authorized scope for the managed execution')
+      await scope.registerTools(server, managedContext)
+    } catch {
+      return errorResponse(503, 'Session scope is unavailable')
+    }
+  } else {
+    registerTools(server, {
+      workspaceId,
+      sessionId,
+      taskId,
+      headers: request.headers,
+    })
+  }
   registerEmptyResources(server)
 
   const transport = new WebStandardStreamableHTTPServerTransport({

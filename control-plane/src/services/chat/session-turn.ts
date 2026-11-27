@@ -75,6 +75,8 @@ export async function claimSessionTurn(sessionId: string): Promise<SessionTurnCl
  */
 export async function adoptSessionTurn(sessionId: string): Promise<SessionTurnClaim> {
   const token = randomUUID()
-  await adoptInDb(sessionId, token, CLAIM_TTL_SECONDS)
+  if (!(await adoptInDb(sessionId, token, CLAIM_TTL_SECONDS))) {
+    throw new Error('Ordinary turn cannot adopt this session')
+  }
   return hold(sessionId, token)
 }

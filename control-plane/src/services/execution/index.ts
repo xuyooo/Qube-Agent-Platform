@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto'
-import * as E from '../../../../../internal/types/managed-execution.js'
+import * as E from '../../../../internal/types/managed-execution.js'
 import { fenced, projectRuntime, unknown } from './projection.js'
 import {
   claim, fingerprint, lockSession, readRecord, receipt, save, terminal, withTx,

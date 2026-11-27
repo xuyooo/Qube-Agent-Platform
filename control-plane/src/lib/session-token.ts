@@ -11,6 +11,7 @@ interface SessionTokenRecord {
   token: string
   workspaceId: string
   sessionId: string | null
+  executionId: string | null
 }
 
 interface MintOpts {
@@ -42,7 +43,7 @@ export async function mintToken(opts: MintOpts): Promise<string> {
  */
 async function tokenForSession(sessionId: string): Promise<string | null> {
   const { rows } = await pool.query<{ token: string }>(
-    'SELECT token FROM session_tokens WHERE session_id = $1 LIMIT 1',
+    'SELECT token FROM session_tokens WHERE session_id = $1 AND managed_execution_id IS NULL LIMIT 1',
     [sessionId],
   )
   return rows[0]?.token ?? null
@@ -54,14 +55,32 @@ export async function resolveToken(token: string): Promise<SessionTokenRecord | 
     token: string
     workspace_id: string
     session_id: string | null
-  }>('SELECT token, workspace_id, session_id FROM session_tokens WHERE token = $1 LIMIT 1', [token])
+    managed_execution_id: string | null
+  }>('SELECT token, workspace_id, session_id, managed_execution_id FROM session_tokens WHERE token = $1 LIMIT 1', [token])
   const row = rows[0]
   if (!row) return null
   return {
     token: row.token,
     workspaceId: row.workspace_id,
     sessionId: row.session_id,
+    executionId: row.managed_execution_id,
   }
+}
+
+export async function ensureTokenForExecution(
+  workspaceId: string, sessionId: string, executionId: string,
+): Promise<string | null> {
+  const { rows } = await pool.query<{ token: string }>(
+    `INSERT INTO session_tokens (token, workspace_id, session_id, resolved_at, managed_execution_id)
+     SELECT gen_random_uuid(), m.workspace_id, m.session_id, NOW(), m.active_execution_id
+     FROM managed_sessions m
+     WHERE m.workspace_id = $1 AND m.session_id = $2 AND m.active_execution_id = $3
+     ON CONFLICT (managed_execution_id) WHERE managed_execution_id IS NOT NULL
+     DO UPDATE SET managed_execution_id = EXCLUDED.managed_execution_id
+     RETURNING token`,
+    [workspaceId, sessionId, executionId],
+  )
+  return rows[0]?.token ?? null
 }
 
 /**
@@ -82,7 +101,7 @@ export async function resolveTokenForUser(
     `SELECT st.token, st.workspace_id, st.session_id
        FROM session_tokens st
        JOIN workspaces w ON w.id = st.workspace_id
-      WHERE st.token = $1 AND w.user_id = $2
+      WHERE st.token = $1 AND w.user_id = $2 AND st.managed_execution_id IS NULL
       LIMIT 1`,
     [token, userId],
   )
@@ -92,6 +111,7 @@ export async function resolveTokenForUser(
     token: row.token,
     workspaceId: row.workspace_id,
     sessionId: row.session_id,
+    executionId: null,
   }
 }
 
@@ -106,7 +126,7 @@ export async function bindSession(token: string, sessionId: string): Promise<voi
     `UPDATE session_tokens
         SET session_id = $1,
             resolved_at = COALESCE(resolved_at, NOW())
-      WHERE token = $2
+      WHERE token = $2 AND managed_execution_id IS NULL
         AND (session_id IS NULL OR session_id = $1)`,
     [sessionId, token],
   )

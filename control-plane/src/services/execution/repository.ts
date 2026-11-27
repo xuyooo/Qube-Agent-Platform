@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto'
-import type { ManagedExecution, PrepareExecutionInput } from '../../../../../internal/types/managed-execution.js'
-import { ManagedExecutionSchema } from '../../../../../internal/types/managed-execution.js'
+import type { ManagedExecution, PrepareExecutionInput } from '../../../../internal/types/managed-execution.js'
+import { ManagedExecutionSchema } from '../../../../internal/types/managed-execution.js'
 import { conflict, missing, type ExecutionPool, type ExecutionTx } from './types.js'
 
 export interface ExecutionRecord {

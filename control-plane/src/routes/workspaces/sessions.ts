@@ -15,6 +15,7 @@ import {
   clearPendingMessage,
   deleteSession,
   getSession,
+  isManagedSession,
   renameSession,
   setPendingMessage,
   setSessionStarred,
@@ -173,6 +174,10 @@ sessions.openapi(deleteSessionRoute, async (c) => {
     return c.json({ error: 'Workspace not found' }, 404)
   }
 
+  const session = await getSession(sessionId)
+  if (!session || session.workspace_id !== id || await isManagedSession(sessionId)) {
+    return c.json({ error: 'Session not found' }, 404)
+  }
   console.log(`[DeleteSession] Request workspace=${id} session=${sessionId}`)
 
   if (workspace.status === 'running') {
@@ -262,6 +267,10 @@ sessions.openapi(interruptSessionRoute, async (c) => {
     return c.json({ error: 'Workspace not found' }, 404)
   }
 
+  const session = await getSession(sessionId)
+  if (!session || session.workspace_id !== id || await isManagedSession(sessionId)) {
+    return c.json({ error: 'Session not found' }, 404)
+  }
   console.log(`[Interrupt] Request workspace=${id} session=${sessionId}`)
   if (workspace.status !== 'running') {
     return c.json({ error: 'Workspace not running' }, 503)
@@ -308,6 +317,7 @@ sessions.openapi(putPendingRoute, async (c) => {
     return c.json({ error: 'Session not found' }, 404)
   }
 
+  if (await isManagedSession(sessionId)) return c.json({ error: 'Session not found' }, 404)
   await setPendingMessage(sessionId, { ...body, author_user_id: currentUser.sub })
   return c.json({ success: true }, 200)
 })
@@ -342,6 +352,7 @@ sessions.openapi(deletePendingRoute, async (c) => {
     return c.json({ error: 'Session not found' }, 404)
   }
 
+  if (await isManagedSession(sessionId)) return c.json({ error: 'Session not found' }, 404)
   await clearPendingMessage(sessionId)
   return c.json({ success: true }, 200)
 })

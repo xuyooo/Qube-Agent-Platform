@@ -5,6 +5,7 @@ import { resetAgentCallTurnOutcome } from '../db/agent-calls'
 import { addMessage, insertUserMessageBlocks } from '../db/messages'
 import {
   getSession,
+  isManagedSession,
   restorePendingMessage,
   takePendingMessage,
   transitionSessionStatus,
@@ -76,6 +77,9 @@ export async function executeChat(opts: ExecuteChatOpts): Promise<Response> {
     const session = await getSession(sessionId)
     if (!session || session.workspace_id !== workspaceId) {
       return jsonError('Session not found for this workspace', 400)
+    }
+    if (await isManagedSession(sessionId)) {
+      return jsonError('Managed Session requires execution identity', 409, 'session_owned')
     }
     boundReplica = session.replica_ordinal ?? undefined
   }

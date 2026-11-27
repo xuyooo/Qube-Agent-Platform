@@ -38,6 +38,15 @@ CREATE UNIQUE INDEX managed_executions_active_session ON public.managed_executio
 CREATE INDEX managed_executions_recovery ON public.managed_executions(id)
     WHERE send_committed AND fact->>'status' IN ('starting','running','waiting_input','unknown');
 
+-- A stale request from a previous managed turn must not be attributed to a
+-- later execution of the same Session.
+ALTER TABLE public.session_tokens ADD COLUMN managed_execution_id text;
+ALTER TABLE public.session_tokens ADD CONSTRAINT session_tokens_managed_execution_fk
+    FOREIGN KEY (managed_execution_id, session_id)
+    REFERENCES public.managed_executions(id, session_id) ON DELETE CASCADE;
+CREATE UNIQUE INDEX session_tokens_managed_execution ON public.session_tokens(managed_execution_id)
+    WHERE managed_execution_id IS NOT NULL;
+
 -- Immutable committed snapshots: subscriptions can resume after a process crash.
 CREATE TABLE public.managed_execution_events (
     execution_id text NOT NULL REFERENCES public.managed_executions(id),

@@ -2,7 +2,7 @@ import type { Pool, PoolClient } from 'pg'
 import type {
   ExecutionCaller, ExecutionOwner, ManagedExecution, ManagedExecutionError,
   ManagedRuntimePort, ResolveExecutionInput, RespondExecutionInput,
-} from '../../../../../internal/types/managed-execution.js'
+} from '../../../../internal/types/managed-execution.js'
 
 export type ExecutionTx = Pick<PoolClient, 'query'>
 export type ExecutionPool = Pick<Pool, 'connect'>
