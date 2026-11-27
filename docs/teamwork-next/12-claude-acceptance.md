@@ -1,6 +1,6 @@
 # Teamwork Claude 统一验收清单
 
-当前已集成代码候选 `bcdbafc`，包含 R1–R3 和 P2。U1 的 Fleet 发现与延迟加载独立提交为 `9bad08a`，等待宿主接口修订。已在本地提交代码，整体验收状态 `pending_claude`。用实际候选 SHA 记录每项结果、工具版本、镜像 digest、环境和复现证据。后续提交改变相关代码时按影响范围复验。验证分工见 [11](11-coding-validation-ownership.md)。
+当前代码候选包含 R1–R3、P2 和 U1。U1 的 Fleet 发现与延迟加载见 `9bad08a`，事务守卫及只读会话视图见 `522fd01`。已在本地提交代码，整体验收状态 `pending_claude`。用实际候选 SHA 记录每项结果、工具版本、镜像 digest、环境和复现证据。后续提交改变相关代码时按影响范围复验。验证分工见 [11](11-coding-validation-ownership.md)。
 
 ## 基础与领域
 
@@ -34,8 +34,9 @@
 | 阶段 | 后续验收 |
 |---|---|
 | [P2](reports/P2-coding-handoff.md) · `bcdbafc` / G1 | 普通 Session 路径及 AgentCall 隔离，同一 turn gate 恢复占用，诊断旧 execution token 请求，固定实例 HTTP、Claude 定向问答和 149 迁移。验证原生问题回答 ACK 丢失、旧响应和后台恢复并发。 |
-| I1b / G2-E | 核对真实 Runtime Bearer 与可信 placement 的供应，针对授权、持久事件、端到端执行及启动/关闭装配验证。U1 的事务守卫和只读会话回调契约修订先于 I1b。 |
-| U1–U3、I1c、Q2 / G3 | Plugin 宿主与可加载 bundle、七列看板、详情深链和 Session 面板功能，重连、刷新和关闭页面后的后台推进。 |
+| I1b / G2-E | 核对真实 Runtime Bearer 与可信 placement 的供应。验证共同 registry 接线、授权问题读取、持久消息和事件、端到端执行及启动/关闭装配。 |
+| [U1](reports/U1-coding-handoff.md) / Host | 真 PostgreSQL 并发 start/enable 与 Host disable/uninstall，检查同一 Settings 锁、零旁路写入、失败回滚和卸载后禁止领域启用。验证 Fleet 无 MCP 发现、延迟加载、只读会话隔离、单次问题回答和只传问题 ID 与答案。 |
+| U2/U3、I1c、Q2 / G3 | 可加载 bundle、七列看板、详情深链和 Session 面板功能，重连、刷新和关闭页面后的后台推进。 |
 | A0/A1、X、Q3 / G4 | 外部 AFS 控制层和平台适配实现后，验证晚到旧操作永久失效、不可变快照、证据鉴权、真实 Runtime/AFS、生命周期、旧数据处置和回滚演练。A0 源码与权限待落实。 |
 | M1–M3、I2 / G5 | 成员依赖、并行上限、同工作区排队、失败阻塞、汇总续跑和协调员/成员/owner 权限全链路。 |
 
