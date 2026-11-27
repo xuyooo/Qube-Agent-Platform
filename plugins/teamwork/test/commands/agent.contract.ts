@@ -303,7 +303,7 @@ export function agentContract(
         size_bytes: 3,
       })
       expect(result.artifact.path).toMatch(
-        /^\/mnt\/afs\/tw-[a-f0-9]+\/runs\/[a-f0-9]+\/result.txt$/,
+        /^\/mnt\/teamwork\/tw-[a-f0-9]+\/runs\/[a-f0-9]+\/result.txt$/,
       )
       expect(await h.machine.agentCommands.registerArtifact(agentContext, input)).toEqual(result)
       await expect(

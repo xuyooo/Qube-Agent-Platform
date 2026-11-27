@@ -3,6 +3,7 @@ import type { Duplex } from 'node:stream'
 import * as grpc from '@grpc/grpc-js'
 import * as protoLoader from '@grpc/proto-loader'
 import { serveControl } from '../../internal/env-tunnel'
+import { handleManagedAfsControl } from './afs-evidence-control'
 
 // Runner-side afs orchestration (BYOI option A). cp cannot reach a remote
 // environment's afs-controller/afs-fuse — they live in the customer cluster on a
@@ -70,6 +71,8 @@ function unary(client: any, method: string, req: unknown): Promise<any> {
 
 async function dispatch(req: any): Promise<unknown> {
   switch (req?.op) {
+    case 'teamwork-managed-afs':
+      return handleManagedAfsControl(req)
     case 'ensureDefaultFs': {
       try {
         await unary(controller(), 'RegisterFs', {

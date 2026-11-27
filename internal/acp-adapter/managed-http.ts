@@ -102,22 +102,29 @@ export function registerManagedAcpRoutes(app: Hono, runtime: ManagedAcp) {
     try { return c.json(await runtime.port.interrupt(input.data)) }
     catch (cause) { return runtimeError(c, cause) }
   })
-  app.get(M.MOUNT_PROBE_ROUTE, async (c) => {
-    const denied = authorize(runtime, c, true)
-    if (denied) return denied
-    const q = query(c, ['workspace_id', 'expected_runtime_instance_id'])
-    const input = M.MountProbeRequestSchema.safeParse(q && { ...q, mount_name: c.req.param('mount_name') })
-    if (!input.success || !/^\/mounts\/[a-z0-9-]+\/probe$/.test(new URL(c.req.url).pathname)) {
-      return error(c, 400, 'invalid_request')
-    }
-    if (input.data.workspace_id !== runtime.identity.workspaceId) return error(c, 404, 'not_found')
-    if (input.data.expected_runtime_instance_id !== runtime.identity.instanceId) {
-      return error(c, 412, 'runtime_instance_mismatch')
-    }
-    try {
-      return c.json(await observeMount(input.data, runtime.identity.instanceId))
-    } catch {
-      return error(c, 503, 'probe_unavailable')
-    }
-  })
+  for (const [route, root] of [
+    [M.MOUNT_PROBE_ROUTE, M.MOUNT_PROBE_ROOT],
+    [M.TEAMWORK_MOUNT_PROBE_ROUTE, M.TEAMWORK_MOUNT_ROOT],
+  ] as const) {
+    app.get(route, async (c) => {
+      const denied = authorize(runtime, c, true)
+      if (denied) return denied
+      const q = query(c, ['workspace_id', 'expected_runtime_instance_id'])
+      const input = M.MountProbeRequestSchema.safeParse(q && { ...q, mount_name: c.req.param('mount_name') })
+      if (!input.success ||
+        new URL(c.req.url).pathname !== route.replace(':mount_name', input.data.mount_name) ||
+        (root === M.TEAMWORK_MOUNT_ROOT && !M.TeamworkMountNameSchema.safeParse(input.data.mount_name).success)) {
+        return error(c, 400, 'invalid_request')
+      }
+      if (input.data.workspace_id !== runtime.identity.workspaceId) return error(c, 404, 'not_found')
+      if (input.data.expected_runtime_instance_id !== runtime.identity.instanceId) {
+        return error(c, 412, 'runtime_instance_mismatch')
+      }
+      try {
+        return c.json(await observeMount(input.data, runtime.identity.instanceId, root))
+      } catch {
+        return error(c, 503, 'probe_unavailable')
+      }
+    })
+  }
 }

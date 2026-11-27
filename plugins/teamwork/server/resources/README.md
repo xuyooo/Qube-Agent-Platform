@@ -24,7 +24,7 @@ The trusted workspace is Task.coordinator_id, authorized/frozen by T1 start. No 
 occur for backlog. Member/multiple-workspace resources are explicitly rejected here and
 belong to M2, not an implicit fallback.
 
-The mount root is `/mnt/afs/tw-<32 hex of SHA256([ownerId,taskId])>`.
+The mount root is `/mnt/teamwork/tw-<32 hex of SHA256([ownerId,taskId])>`.
 Coordinator output is `resourceRunPath(root,runId) + '/<file>'`; the helper hashes runId,
 so IDs cannot inject path segments. T4 must use these helpers and persist Artifact metadata.
 A1/provider still must verify physical object binding, prevent path/alias escapes and enforce

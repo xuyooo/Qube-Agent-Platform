@@ -8,6 +8,10 @@ const timestamp = z.iso.datetime({ offset: true })
 
 export const MOUNT_PROBE_ROUTE = '/mounts/:mount_name/probe' as const
 export const MOUNT_PROBE_ROOT = '/mnt/afs' as const
+export const TEAMWORK_MOUNT_PROBE_ROUTE = '/teamwork-mounts/:mount_name/probe' as const
+export const TEAMWORK_MOUNT_ROOT = '/mnt/teamwork' as const
+export const TeamworkMountNameSchema = z.string().regex(/^tw-[a-f0-9]{32}(?![\s\S])/)
+export type MountProbeRoot = typeof MOUNT_PROBE_ROOT | typeof TEAMWORK_MOUNT_ROOT
 
 /** Parsed URL path and query together; no body, owner, arbitrary path, or credential. */
 export const MountProbeRequestSchema = z.strictObject({

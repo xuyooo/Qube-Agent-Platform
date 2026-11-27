@@ -133,20 +133,26 @@ export function registerManagedRoutes(app: Hono) {
     return execute(c, async () => ({ accepted: managedRuntime.nativeResponses.respond(target, response_id, answers) }))
   })
 
-  app.get(M.MOUNT_PROBE_ROUTE, async c => {
-    const denied = authenticate(c, true); if (denied) return denied
-    const query = params(c)
-    const parsed = M.MountProbeRequestSchema.safeParse(query && { ...query, mount_name: c.req.param('mount_name') })
-    if (!parsed.success || !query || Object.keys(query).some(k => !['workspace_id', 'expected_runtime_instance_id'].includes(k)) ||
-      !/^\/mounts\/[a-z0-9-]+\/probe$/.test(new URL(c.req.url).pathname) || c.req.raw.body !== null) {
-      return error(c, 400, 'invalid_request')
-    }
-    if (parsed.data.workspace_id !== managedWorkspaceId) return error(c, 404, 'not_found')
-    if (parsed.data.expected_runtime_instance_id !== runtimeInstanceId) return error(c, 412, 'runtime_instance_mismatch')
-    try {
-      return c.json(M.MountProbeOutcomeSchema.parse(await observeMount(parsed.data)))
-    } catch {
-      return error(c, 503, 'probe_unavailable')
-    }
-  })
+  for (const [route, root] of [
+    [M.MOUNT_PROBE_ROUTE, M.MOUNT_PROBE_ROOT],
+    [M.TEAMWORK_MOUNT_PROBE_ROUTE, M.TEAMWORK_MOUNT_ROOT],
+  ] as const) {
+    app.get(route, async c => {
+      const denied = authenticate(c, true); if (denied) return denied
+      const query = params(c)
+      const parsed = M.MountProbeRequestSchema.safeParse(query && { ...query, mount_name: c.req.param('mount_name') })
+      if (!parsed.success || !query || Object.keys(query).some(k => !['workspace_id', 'expected_runtime_instance_id'].includes(k)) ||
+        new URL(c.req.url).pathname !== route.replace(':mount_name', parsed.data.mount_name) || c.req.raw.body !== null ||
+        (root === M.TEAMWORK_MOUNT_ROOT && !M.TeamworkMountNameSchema.safeParse(parsed.data.mount_name).success)) {
+        return error(c, 400, 'invalid_request')
+      }
+      if (parsed.data.workspace_id !== managedWorkspaceId) return error(c, 404, 'not_found')
+      if (parsed.data.expected_runtime_instance_id !== runtimeInstanceId) return error(c, 412, 'runtime_instance_mismatch')
+      try {
+        return c.json(M.MountProbeOutcomeSchema.parse(await observeMount(parsed.data, root)))
+      } catch {
+        return error(c, 503, 'probe_unavailable')
+      }
+    })
+  }
 }

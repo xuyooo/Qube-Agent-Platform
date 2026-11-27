@@ -138,3 +138,7 @@ not_authoritative/不可达/响应异常/实例不符都不能转为 read_only �
 ## 8. 3.2.3-draft 边界补充
 
 09 冻结的 AfsPort.verifyOperation 和 verifyArtifacts 由 A0/A1 实现，非 R0/R1/R2/R3 mountinfo 职责。人工引用必须由真实来源核验；没有永久全迟到失效回执不得解除 uncertain。probe 的 nullable digest 仍必须 null，不能回显请求摘要。产物协议使用外部 AFS 不可变 snapshot 与 fresh bytes，覆盖其它可写别名/句柄，不能把内核 ro 或 absent 当不可变证明。A0/A1 产品代码及依赖见 03/04，不留给 QA 补写。
+
+## Teamwork 托管目录补充
+
+A1 增加 `GET /teamwork-mounts/:mount_name/probe`，目标是 `/mnt/teamwork/<mount_name>`。请求和结果沿用既有 schema，服务端将路由绑定到固定根，只接受 `tw-` 加 32 位小写十六进制。运行时对这个根执行同一套目录描述符、挂载变化和身份验证。普通 `/mounts/:mount_name/probe` 继续访问 `/mnt/afs`。

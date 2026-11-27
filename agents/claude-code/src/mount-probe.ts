@@ -49,15 +49,17 @@ function relevant(mounts: Mount[], target: string) {
 /** Metadata-only descriptor walk; never opens a file inside the share. Pinned
  * parent descriptors prevent a renamed ancestor from redirecting child opens.
  */
-async function paths(target: string, handles: FileHandle[]) {
+async function paths(mountRoot: M.MountProbeRoot, mountName: string, handles: FileHandle[]) {
+  const target = `${mountRoot}/${mountName}`
   const flags = constants.O_RDONLY | constants.O_DIRECTORY | constants.O_NOFOLLOW
   const root = await open('/mnt', flags); handles.push(root)
-  const afs = await open(`/proc/self/fd/${root.fd}/afs`, flags); handles.push(afs)
+  const parent = await open(`/proc/self/fd/${root.fd}/${mountRoot.slice('/mnt/'.length)}`, flags)
+  handles.push(parent)
   let leaf: FileHandle | undefined
-  try { leaf = await open(`/proc/self/fd/${afs.fd}/${target.slice(M.MOUNT_PROBE_ROOT.length + 1)}`, flags); handles.push(leaf) }
+  try { leaf = await open(`/proc/self/fd/${parent.fd}/${mountName}`, flags); handles.push(leaf) }
   catch (error) { if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error }
   async function unchanged() {
-    for (const [path, handle] of [['/mnt', root], [M.MOUNT_PROBE_ROOT, afs], [target, leaf]] as const) {
+    for (const [path, handle] of [['/mnt', root], [mountRoot, parent], [target, leaf]] as const) {
       let current
       try { current = await lstat(path, { bigint: true }) }
       catch (error) {
@@ -73,18 +75,18 @@ async function paths(target: string, handles: FileHandle[]) {
   return { unchanged, present: Boolean(leaf) }
 }
 
-export async function observeMount(input: M.MountProbeRequest): Promise<M.MountProbeOutcome> {
+export async function observeMount(input: M.MountProbeRequest, mountRoot: M.MountProbeRoot): Promise<M.MountProbeOutcome> {
   const identity = { workspace_id: input.workspace_id, runtime_instance_id: runtimeInstanceId, mount_name: input.mount_name }
   const handles: FileHandle[] = []
   try {
     if (process.platform !== 'linux') fail('unsupported_platform')
     const namespace = mountNamespace()
     if (!namespace) fail('namespace_unverified')
-    const target = `${M.MOUNT_PROBE_ROOT}/${input.mount_name}`
+    const target = `${mountRoot}/${input.mount_name}`
     const before = relevant(await snapshot(), target)
     let checked: Awaited<ReturnType<typeof paths>>
     try {
-      checked = await paths(target, handles)
+      checked = await paths(mountRoot, input.mount_name, handles)
       if (!(await checked.unchanged())) fail('unsafe_path')
     } catch { return fail('unsafe_path') }
     const points = new Set<string>()

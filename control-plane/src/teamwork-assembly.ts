@@ -10,14 +10,18 @@ import type { JwtPayload } from './services/auth'
 import { createExecutionService, ExecutionError, type ExecutionDependencies } from './services/execution'
 import { createManagedRuntimeTransport, managedExecutionSlots } from './services/execution/runtime-http'
 import { pluginGuardRegistry } from './services/plugin-guard-registry'
+import { createTeamworkAfs, type ManagedAfsTransport } from './services/teamwork-afs'
 
 type RuntimePlacement = Parameters<typeof createManagedRuntimeTransport>[0]
 type Domain = TeamworkDependencies<McpServer>
 
-export interface TeamworkAssemblyOptions {
+type AfsAssembly =
+  | { afs: Domain['afs']; managedAfs?: never }
+  | { managedAfs: ManagedAfsTransport; afs?: never }
+
+export type TeamworkAssemblyOptions = AfsAssembly & {
   pool: Pick<Pool, 'query' | 'connect'>
   boss: Domain['boss']
-  afs: Domain['afs']
   runtime: {
     /** Host-owned address/secret directory. A current placement is for preparation only. */
     select(workspaceId: string): Promise<RuntimePlacement | null>
@@ -92,6 +96,9 @@ function streamEvents(
 /** I1b assembly. The Host mounts this handler behind its existing user auth in X. */
 export async function createTeamworkAssembly(options: TeamworkAssemblyOptions) {
   const { pool, runtime } = options
+  const afs = options.managedAfs
+    ? createTeamworkAfs({ pool, transport: options.managedAfs, selectRuntime: workspace => runtime.select(workspace) })
+    : options.afs
   const shutdown = new AbortController()
   const requests = new WeakMap<Request, Principal>()
   const active = new Set<Promise<Response>>()
@@ -135,7 +142,7 @@ export async function createTeamworkAssembly(options: TeamworkAssemblyOptions) {
 
   let workerHealthy = false
   const registration = await registerTeamwork<McpServer>({
-    pool, boss: options.boss, clock, execution: execution.port, afs: options.afs,
+    pool, boss: options.boss, clock, execution: execution.port, afs,
     mcpScopes: mcpScopeRegistry, pluginGuards: pluginGuardRegistry,
     internal: noInternalCallbacks, templateUrl: options.templateUrl,
     authenticate: async request => requests.get(request) ?? fail('not_found', 'Task not found'),

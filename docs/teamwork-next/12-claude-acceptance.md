@@ -1,6 +1,6 @@
 # Teamwork Claude 统一验收清单
 
-本地集成分支 `codex/teamwork-integration` 已包含 R1–R3、P2、U1、I1b、U2、U3 和 I1c。U1 的 Fleet 发现与延迟加载见 `9bad08a`，事务守卫及只读会话视图见 `522fd01`。已交付项的验收状态为 `pending_claude`。A0、A1、X、M1–M3 和 I2 仍有产品编码待完成。用实际候选 SHA 记录每项结果、工具版本、镜像 digest、环境和复现证据。后续提交改变相关代码时按影响范围复验。验证分工见 [11](11-coding-validation-ownership.md)。
+本地集成分支 `codex/teamwork-integration` 已包含 R1–R3、P2、U1、I1b、U2、U3 和 I1c。U1 的 Fleet 发现与延迟加载见 `9bad08a`，事务守卫及只读会话视图见 `522fd01`。已交付项的验收状态为 `pending_claude`。A0 和 A1 已交付本地源码。X、M1–M3 和 I2 仍有产品编码待完成。用实际候选 SHA 记录每项结果、工具版本、镜像 digest、环境和复现证据。后续提交改变相关代码时按影响范围复验。验证分工见 [11](11-coding-validation-ownership.md)。
 
 ## 基础与领域
 
@@ -39,7 +39,9 @@
 | [U2](reports/U2-coding-handoff.md) · `22335b8` / Q2、G3 | 验证七列、创建、过滤、分页、拖放和菜单操作。跨客户端竞争同一版本时，确认失败操作回滚且刷新至服务端状态。 |
 | [U3](reports/U3-coding-handoff.md) · `c20034d` / Q2、G3 | 验证六个详情页签、Task/Session 深链、Session 只读和问题 ID 加答案的回传。快速切换任务或会话时拒收旧响应。断开后续传事件，刷新及关闭页面后验证后台推进。 |
 | [I1c](reports/I1c-coding-handoff.md) · `7496ba4` / Q2、G3 | 构建并从 Fleet 延迟加载插件 bundle。核对入口、样式隔离、宿主 React/SessionView、认证请求及直接打开深链。 |
-| [A0](reports/A0-coding-handoff.md) / A1、X、Q3 / G4 | A0 的源码基线已定位，托管存储实现待确认。外部 AFS 控制层和平台适配完成后，验证晚到操作永久失效、不可变快照、证据鉴权、真实 Runtime/AFS、生命周期和回滚。 |
+| [A0](reports/A0-coding-handoff.md) / G4 | 在固定 AFS 镜像上，覆盖操作丢 ACK、Controller 重启、同 Pod 侧车轮换、未知旧 Pod、永久围栏、旧句柄及别名。恢复可写后重新读取旧快照，核对字节稳定。验证普通共享卷与托管卷的权限隔离及独立故障行为。 |
+| [A1](reports/A1-coding-handoff.md) / G4 | 分别验证内置和自带环境的身份、证书、存储替换及跨环境拒绝。核对证据完整绑定、新鲜字节和 SHA-256、多段和空文件。四种 Runtime 都测独立 `/mnt/teamwork` 的只读、可写、缺席和拒绝路径，回归 `/mnt/afs`。 |
+| X、Q3 / G4 | 等待候选生产装配。核对专用挂载传播、可信 Runtime Bearer、预览切换、数据库数据处置和回滚。 |
 | M1–M3、I2 / G5 | 成员依赖、并行上限、同工作区排队、失败阻塞、汇总续跑和协调员/成员/owner 权限全链路。 |
 
 本次只整理验收范围。真实 PostgreSQL、Runtime、AFS、预发及发布门禁均无本候选的通过结论。

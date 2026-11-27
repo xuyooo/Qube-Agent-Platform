@@ -1,5 +1,6 @@
 import * as E from '../../../../internal/types/managed-execution.js'
 import * as Q from '../../../../internal/types/native-execution.js'
+import * as M from '../../../../internal/types/mount-probe.js'
 import { ensureTokenForExecution } from '../../lib/session-token'
 import { acquireTurn, restoreTurn } from '../chat/turn-gate'
 import { ExecutionError, type ExecutionSlots, type NativeExecutionResponses } from './types'
@@ -33,7 +34,9 @@ export function createManagedRuntimeTransport(connection: ManagedRuntimeConnecti
     unavailable()
   }
 
-  async function request(method: 'GET' | 'POST', path: string, body?: unknown, sessionToken?: string) {
+  async function request(
+    method: 'GET' | 'POST', path: string, body?: unknown, sessionToken?: string, timeoutMs = 10_000,
+  ) {
     const headers = new Headers({ Authorization: `Bearer ${connection.bearer}` })
     if (body !== undefined) headers.set('Content-Type', 'application/json')
     if (sessionToken) headers.set('X-Session-Token', sessionToken)
@@ -42,7 +45,7 @@ export function createManagedRuntimeTransport(connection: ManagedRuntimeConnecti
         method, headers,
         body: body === undefined ? undefined : JSON.stringify(body),
         redirect: 'error',
-        signal: AbortSignal.timeout(10_000),
+        signal: AbortSignal.timeout(Math.min(timeoutMs, 10_000)),
       })
       return { status: response.status, payload: await response.json() as unknown }
     } catch {
@@ -144,5 +147,21 @@ export function createManagedRuntimeTransport(connection: ManagedRuntimeConnecti
       }
     },
   }
-  return { port, responses, readPendingQuestion }
+  async function probeTeamworkMount(name: string, timeoutMs: number) {
+    const mount = M.TeamworkMountNameSchema.parse(name)
+    const path = M.TEAMWORK_MOUNT_PROBE_ROUTE.replace(':mount_name', encodeURIComponent(mount))
+    const reply = await request('GET', urlWith(path, {
+      workspace_id: connection.workspaceId,
+      expected_runtime_instance_id: connection.instanceId,
+    }), undefined, undefined, timeoutMs)
+    if (reply.status !== 200) return unavailable()
+    const result = M.MountProbeOutcomeSchema.parse(reply.payload)
+    if (
+      result.workspace_id !== connection.workspaceId ||
+      result.runtime_instance_id !== connection.instanceId || result.mount_name !== mount
+    ) mismatch()
+    return result
+  }
+
+  return { port, responses, readPendingQuestion, probeTeamworkMount }
 }

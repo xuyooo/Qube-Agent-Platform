@@ -1,4 +1,5 @@
 import { createHash, randomUUID } from 'node:crypto'
+import { TEAMWORK_MOUNT_ROOT } from '../../../../internal/types/mount-probe.js'
 import { isDeepStrictEqual } from 'node:util'
 import * as C from '../../contracts/index.js'
 import { fail } from '../authz.js'
@@ -18,7 +19,7 @@ export const actor = { id: 'teamwork', kind: 'system' as const }
 export const hash = (text: string) => createHash('sha256').update(text).digest('hex')
 export const scope = (id: string) => `teamwork:resource:${id}`
 export const resourceRoot = (ownerId: string, taskId: string) =>
-  `/mnt/afs/tw-${hash(JSON.stringify([ownerId, taskId])).slice(0, 32)}`
+  `${TEAMWORK_MOUNT_ROOT}/tw-${hash(JSON.stringify([ownerId, taskId])).slice(0, 32)}`
 export const resourceRunPath = (root: string, runId: string) => `${root}/runs/${hash(runId)}`
 export const unsettled = (r: C.Resource) =>
   ['creating', 'mutating', 'releasing', 'uncertain', 'resolved'].includes(r.state)
