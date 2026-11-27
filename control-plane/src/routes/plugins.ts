@@ -29,6 +29,8 @@ plugins.get('/', async (c) => {
       // metadata ⇒ legacy eager plugin.
       lazy: r.metadata?.lazy ?? false,
       owns: r.metadata?.owns ?? null,
+      protocol_major: r.metadata?.protocol_major ?? null,
+      fleet_app: r.metadata?.protocol_major === 1 ? r.metadata?.fleet_app ?? null : null,
     })),
   )
 })

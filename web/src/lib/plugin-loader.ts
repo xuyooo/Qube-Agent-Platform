@@ -18,6 +18,7 @@
  */
 
 import {
+  registerFleetPluginDescriptor,
   registerLazyPanel,
   registerLazyToolHandler,
   registerLazyToolRenderer,
@@ -33,6 +34,8 @@ interface PluginManifestEntry {
   id: string
   version: string
   bundleUrl: string
+  protocol_major?: number | null
+  fleet_app?: { id: string; title: string; entry: string } | null
   /** Defaults to false (eager) when absent — preserves old behaviour. */
   lazy?: boolean
   /** Required when `lazy` is true. Declares which surfaces trigger the
@@ -159,17 +162,16 @@ async function doLoadExternalPlugins(): Promise<void> {
   }
   for (const entry of byId.values()) {
     bundleUrlById.set(entry.id, entry.bundleUrl)
+    const fleetApp = entry.protocol_major === 1 ? entry.fleet_app : null
+    if (fleetApp && typeof fleetApp.id === 'string' && typeof fleetApp.title === 'string' && fleetApp.title.trim() &&
+        /^[a-z0-9][a-z0-9-]{0,63}$/.test(fleetApp.id)) {
+      registerFleetPluginDescriptor({ pluginId: entry.id, id: fleetApp.id, title: fleetApp.title })
+    }
     if (entry.lazy) {
       registerLazyDescriptors(entry)
-    } else if (!loaded.has(entry.id)) {
-      // Guard against double-injection when this runs a second time post-auth.
-      try {
-        await injectScript(entry.bundleUrl)
-        loaded.add(entry.id)
-        console.info(`[plugins] loaded ${entry.id}@${entry.version}`)
-      } catch (err) {
-        console.error(`[plugins] failed to load ${entry.id}`, err)
-      }
+    } else {
+      // Eager loading and a simultaneous Fleet open share the same promise.
+      await ensurePluginLoaded(entry.id).catch(() => {})
     }
   }
   manifestLoaded = true

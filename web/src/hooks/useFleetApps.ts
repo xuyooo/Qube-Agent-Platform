@@ -15,9 +15,48 @@ import {
   TeamworkApp,
 } from '@/components/shell/apps/wsApps'
 import { useAuth } from '@/contexts/AuthContext'
-import type { AppDefinition } from '@/lib/app-registry'
-import { useMemo } from 'react'
+import type { AppComponentProps, AppDefinition } from '@/lib/app-registry'
+import {
+  getFleetPluginApp, getFleetPluginDescriptors, getLazyRegistryVersion, subscribeLazyRegistry,
+} from '@/lib/plugin-lazy-registry'
+import { ensurePluginLoaded } from '@/lib/plugin-loader'
+import { createElement, useEffect, useMemo, useState, useSyncExternalStore, type ComponentType } from 'react'
 import { useTranslation } from 'react-i18next'
+
+const wrappers = new Map<string, ComponentType<AppComponentProps>>()
+
+function componentFor(pluginId: string, id: string): ComponentType<AppComponentProps> {
+  const key = JSON.stringify([pluginId, id])
+  const cached = wrappers.get(key)
+  if (cached) return cached
+  function FleetPluginApp(props: AppComponentProps) {
+    const { t } = useTranslation()
+    const [attempt, setAttempt] = useState(0)
+    const [failed, setFailed] = useState(false)
+    useSyncExternalStore(subscribeLazyRegistry, getLazyRegistryVersion)
+    const Component = getFleetPluginApp(pluginId, id)
+    useEffect(() => {
+      if (Component) return
+      let active = true
+      setFailed(false)
+      ensurePluginLoaded(pluginId).then(
+        () => { if (active && !getFleetPluginApp(pluginId, id)) setFailed(true) },
+        () => { if (active) setFailed(true) },
+      )
+      return () => { active = false }
+    }, [Component, attempt])
+    if (Component) return createElement(Component, props)
+    if (failed) {
+      return createElement('button', {
+        type: 'button',
+        onClick: () => setAttempt(current => current + 1),
+      }, t('common.actions.retry', { defaultValue: 'Retry' }))
+    }
+    return createElement('p', { role: 'status' }, t('common.loading'))
+  }
+  wrappers.set(key, FleetPluginApp)
+  return FleetPluginApp
+}
 
 /**
  * Fleet-scope app registry. Built-ins here are user-scoped (no workspace
@@ -28,6 +67,7 @@ import { useTranslation } from 'react-i18next'
 export function useFleetApps(): AppDefinition[] {
   const { t } = useTranslation()
   const { user } = useAuth()
+  const registryVersion = useSyncExternalStore(subscribeLazyRegistry, getLazyRegistryVersion)
 
   return useMemo(() => {
     const apps: AppDefinition[] = []
@@ -128,6 +168,14 @@ export function useFleetApps(): AppDefinition[] {
       })
     }
 
+    for (const entry of getFleetPluginDescriptors()) {
+      apps.push({
+        id: `plugin:${entry.pluginId}:${entry.id}`,
+        label: entry.title,
+        Component: componentFor(entry.pluginId, entry.id),
+        group: 'extension',
+      })
+    }
     return apps
-  }, [t, user?.role])
+  }, [t, user?.role, registryVersion])
 }

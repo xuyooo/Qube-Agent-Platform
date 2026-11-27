@@ -31,11 +31,14 @@ export interface ToolResultHandler {
   onMatch: (ctx: ToolMatchCtx) => void
 }
 
+import type { AppComponentProps } from '@/lib/app-registry'
+import type { ComponentType } from 'react'
 import type { PluginPanel } from '@/lib/panel-registry'
 
 export interface WorkspacePlugin {
   id: string
   toolResultHandlers?: ToolResultHandler[]
+  fleetApp?: { id: string; Component: ComponentType<AppComponentProps> }
   /** Tabs the plugin contributes to the workspace view. The panel `id` must
    *  match the `ui_panel` value of an mcp_catalog entry; the tab only shows
    *  when an enabled MCP server points to that ui_panel. */

@@ -5,6 +5,8 @@ import { pool } from './pool'
  *  trigger an on-demand bundle load per surface. NULL/absent ⇒ plugin
  *  is eager (loaded at boot, today's default behaviour). */
 export interface PluginMetadata {
+  protocol_major?: number
+  fleet_app?: { id: string; title: string; entry: string }
   /** When true, host doesn't inject the bundle script at boot. Defaults
    *  to false (eager) if metadata is null. */
   lazy?: boolean
