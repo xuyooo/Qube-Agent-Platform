@@ -1,3 +1,4 @@
+import './managed-security.js'
 import { spawn } from 'node:child_process'
 import { serve } from '@hono/node-server'
 import { writePlatformPrompt } from '../../../internal/platform-prompt/src/index.js'
@@ -10,6 +11,9 @@ writePlatformPrompt({
   filename: 'CLAUDE.md',
   workspaceId: WORKSPACE_ID,
 })
+import { claudeCodeExecutable } from './agent.js'
+import { managedConfigured } from './managed-security.js'
+import { observeStartupNamespace } from './runtime-process.js'
 import { app, injectWebSocket } from './server.js'
 
 process.on('uncaughtException', (err) => {
@@ -99,6 +103,10 @@ if (CP_URL) {
   }
 } else {
   await loadAllConfig()
+}
+
+if (managedConfigured && claudeCodeExecutable) {
+  await observeStartupNamespace(claudeCodeExecutable, WORKSPACE_DIR)
 }
 
 const port = Number.parseInt(process.env.PORT || '3001')

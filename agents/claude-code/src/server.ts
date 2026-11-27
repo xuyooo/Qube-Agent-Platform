@@ -23,6 +23,8 @@ import {
   loadRuntimeConfig,
   loadSkills,
 } from './config.js'
+import { isManagedChat, managedChat, registerManagedRoutes } from './managed-http.js'
+import { isManagedSession } from './managed-sessions.js'
 import type { ChatRequest } from './types.js'
 import { UniversalEventTranslator } from './universal-events.js'
 
@@ -122,11 +124,34 @@ function switchToBufferMode(sessionId: string, expectedWriter?: SessionSink['wri
   }
 }
 
+registerManagedRoutes(app)
+
+app.use('/sessions/:id/*', async (c, next) => {
+  if (isManagedSession(c.req.param('id'))) {
+    return c.json({ error: 'Managed Session requires execution identity' }, 409)
+  }
+  await next()
+})
+
 // Chat - SSE streaming endpoint
 // session_id is optional: omit for new session, provide for multi-turn conversation
 app.post('/chat', async (c) => {
-  const body = await c.req.json<ChatRequest>()
-  const { message, session_id: sessionId, images, session_token: sessionToken } = body
+  if (isManagedChat(c)) return managedChat(c)
+  let body: unknown
+  try {
+    body = await c.req.json()
+  } catch {
+    return c.json({ error: 'Invalid chat request' }, 400)
+  }
+  if (isManagedChat(c, body)) return managedChat(c, body)
+  if (!body || typeof body !== 'object' || Array.isArray(body)) {
+    return c.json({ error: 'Invalid chat request' }, 400)
+  }
+
+  const { message, session_id: sessionId, images, session_token: sessionToken } = body as ChatRequest
+  if (sessionId && isManagedSession(sessionId)) {
+    return c.json({ error: 'Managed Session requires execution identity' }, 409)
+  }
 
   if (!message) {
     return c.json({ error: 'Message is required' }, 400)
@@ -272,7 +297,16 @@ app.post('/chat', async (c) => {
         },
       },
       images,
-    )
+    ).catch(async () => {
+      // Managed admission may have won while the ordinary SSE sink was opening.
+      if (currentSessionId && activeSinks.get(currentSessionId) === sink) {
+        activeSinks.delete(currentSessionId)
+      }
+      clearInterval(keepaliveTimer)
+      doneResolve()
+      await sink.write('message', JSON.stringify(translator.error('Chat could not start')))
+      await sink.write('message', JSON.stringify(translator.sessionEnded('error')))
+    })
   })
 })
 
