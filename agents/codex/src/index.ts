@@ -1,6 +1,8 @@
 import { spawn } from 'node:child_process'
 import { serve } from '@hono/node-server'
 import { AcpBridge } from '../../../internal/acp-adapter/acp-bridge.js'
+import { primeAcpMountNamespace } from '../../../internal/acp-adapter/managed-mount-namespace.js'
+import { managedRuntimeEnabled } from '../../../internal/acp-adapter/managed-security.js'
 import { writePlatformPrompt } from '../../../internal/platform-prompt/src/index.js'
 import {
   WORKSPACE_DIR,
@@ -98,10 +100,15 @@ const BRIDGE_OPTS = {
   runsTurnsInWorkerProcess: true,
 }
 
-setBridgeFactory(async () => {
-  const b = new AcpBridge(BRIDGE_OPTS)
-  await b.start()
-  return b
+setBridgeFactory(async (_sessionId, managed) => {
+  const b = new AcpBridge({ ...BRIDGE_OPTS, managedProcessGroup: managed })
+  try {
+    await b.start()
+    return b
+  } catch (error) {
+    b.destroy()
+    throw error
+  }
 })
 console.log('[agent] ACP bridge factory ready')
 
@@ -135,6 +142,10 @@ setInterval(() => {
 }, LOG_PRUNE_INTERVAL_MS).unref()
 
 // ── Start HTTP server ──
+
+if (managedRuntimeEnabled(WORKSPACE_ID)) {
+  await primeAcpMountNamespace('codex-acp', WORKSPACE_DIR)
+}
 
 const port = Number.parseInt(process.env.PORT || '3001')
 const server = serve({ fetch: app.fetch, port })

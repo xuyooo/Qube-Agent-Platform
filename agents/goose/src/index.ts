@@ -1,6 +1,8 @@
 import { spawn } from 'node:child_process'
 import { serve } from '@hono/node-server'
 import { AcpBridge } from '../../../internal/acp-adapter/acp-bridge.js'
+import { primeAcpMountNamespace } from '../../../internal/acp-adapter/managed-mount-namespace.js'
+import { managedRuntimeEnabled } from '../../../internal/acp-adapter/managed-security.js'
 import { writePlatformPrompt } from '../../../internal/platform-prompt/src/index.js'
 import {
   WORKSPACE_DIR,
@@ -107,19 +109,25 @@ if (rc) {
 // keyed by the platform id: this bridge serves exactly one session, so the
 // closure id is authoritative and the notification's native id can be
 // ignored.
-setBridgeFactory(async (sessionId: string) => {
+setBridgeFactory(async (sessionId, managed) => {
   const dataDir = prepareSessionDir(sessionId)
   const b = new AcpBridge({
     program: 'goose',
     args: ['acp', '--with-builtin', 'developer,summon'],
     cwd: WORKSPACE_DIR,
     env: { GOOSE_PATH_ROOT: dataDir },
+    managedProcessGroup: managed,
     sessionIdCodec: sessionDirCodec(sessionId),
     clientCapabilitiesMeta: { goose: { customNotifications: true } },
     onExtNotification: (method, params) => trackExtNotification(sessionId, method, params),
   })
-  await b.start()
-  return b
+  try {
+    await b.start()
+    return b
+  } catch (error) {
+    b.destroy()
+    throw error
+  }
 })
 sweepOrphanSessionDirs()
 console.log('[agent] ACP bridge factory ready')
@@ -133,6 +141,10 @@ setRestartBridge(async () => {
 })
 
 // ── Start HTTP server ──
+
+if (managedRuntimeEnabled(WORKSPACE_ID)) {
+  await primeAcpMountNamespace('goose', WORKSPACE_DIR)
+}
 
 const port = Number.parseInt(process.env.PORT || '3001')
 const server = serve({ fetch: app.fetch, port })

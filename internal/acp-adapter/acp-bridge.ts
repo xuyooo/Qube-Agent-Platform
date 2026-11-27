@@ -11,6 +11,8 @@
 import { type ChildProcess, spawn } from 'node:child_process'
 import { readFileSync, readdirSync } from 'node:fs'
 import { createInterface } from 'node:readline'
+import { setTimeout as delay } from 'node:timers/promises'
+import { trackAcpChild } from './managed-mount-namespace.js'
 import { Readable, Writable } from 'node:stream'
 import {
   type Client,
@@ -88,6 +90,8 @@ export interface AcpBridgeOptions {
    * worker while a prompt is in flight and fails the prompt once it is gone.
    */
   runsTurnsInWorkerProcess?: boolean
+  /** Managed turns own a fresh Linux process group per execution. */
+  managedProcessGroup?: boolean
 }
 
 // ── Per-session handler ──
@@ -127,6 +131,7 @@ export interface AgentBridge {
   cancel(sessionId: string): Promise<void>
   isAlive(): boolean
   destroy(): void
+  settleManaged?(): Promise<boolean>
 }
 
 // ── Bridge ──
@@ -218,12 +223,15 @@ export class AcpBridge {
     // first turn on a stderr line that never arrives — see waitForMcpReady,
     // which now resolves once `initialize` succeeds.
     const env = { ...process.env, ...this.options.env }
+    delete env.MANAGED_RUNTIME_TOKEN
 
     this.child = spawn(this.options.program, this.options.args, {
       cwd: this.options.cwd,
       env,
       stdio: ['pipe', 'pipe', 'pipe'],
+      detached: this.options.managedProcessGroup && process.platform === 'linux',
     })
+    trackAcpChild(this.child)
 
     this.child.on('error', (err) => {
       console.error(`[acp-bridge] Process error: ${err.message}`)
@@ -492,6 +500,25 @@ export class AcpBridge {
     return this.child !== null && this.child.exitCode === null && this.child.signalCode === null
   }
 
+  async settleManaged(): Promise<boolean> {
+    const pid = this.child?.pid
+    if (!this.options.managedProcessGroup || process.platform !== 'linux' || !pid) {
+      this.destroy()
+      return false
+    }
+    this.destroy()
+    const deadline = Date.now() + 3_000
+    do {
+      try {
+        process.kill(-pid, 0)
+      } catch (error) {
+        return (error as NodeJS.ErrnoException).code === 'ESRCH'
+      }
+      await delay(50)
+    } while (Date.now() < deadline)
+    return false
+  }
+
   /**
    * Kill the child process and clean up.
    */
@@ -508,7 +535,13 @@ export class AcpBridge {
       for (const reject of pending) reject(err)
     }
     if (this.child) {
-      this.child.kill()
+      const pid = this.child.pid
+      if (this.options.managedProcessGroup && process.platform === 'linux' && pid && this.isAlive()) {
+        // Address the group only while our own leader is still live.
+        try { process.kill(-pid, 'SIGTERM') } catch { /* process already gone */ }
+      } else {
+        this.child.kill()
+      }
       this.child = null
     }
     this.connection = null
