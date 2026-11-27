@@ -3,7 +3,7 @@
     "target": "ES2022",
     "module": "ESNext",
     "moduleResolution": "bundler",
-    "strict": true,
+    "strict": true, "jsx": "react-jsx",
     "skipLibCheck": true,
     "types": ["node"],
     "noEmit": true
@@ -12,7 +12,7 @@
     "contracts/**/*.ts",
     "server/**/*.ts",
     "worker/**/*.ts",
-    "web/**/*.ts",
+    "web/**/*.ts", "web/**/*.tsx",
     "test/**/*.ts"
   ]
 }
