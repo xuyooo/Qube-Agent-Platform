@@ -12,7 +12,7 @@
     "./web": "./web/index.ts"
   },
   "scripts": {
-    "build": "tsc -p tsconfig.build.json",
+    "build": "tsc -p tsconfig.build.json", "build:web": "node web/build.mjs",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "check:imports": "node scripts/check-imports.mjs && node scripts/check-database-boundaries.mjs",
