@@ -190,6 +190,12 @@ export function createRepos(pool: Pick<Pool, 'connect'>): Repos {
         [task, ids, run],
       )
     },
+    async isHostEnabled(tx) {
+      const { rows } = await tx.query<{ enabled: boolean }>(
+        "SELECT enabled FROM public.plugins WHERE id = 'teamwork'",
+      )
+      return rows[0]?.enabled === true
+    },
     async getSettings(tx, lock) {
       await tx.query(
         `INSERT INTO teamwork_v3_settings(singleton,lifecycle,protocol_major,version,actor,updated_at) VALUES(true,'active',1,0,'{"id":"system","kind":"system"}',now()) ON CONFLICT DO NOTHING`,

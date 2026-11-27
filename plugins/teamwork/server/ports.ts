@@ -102,6 +102,7 @@ export interface Repos {
   insertInput(tx: Tx, input: InputRecord): Promise<void>
   pendingInputs(tx: Tx, taskId: string): Promise<InputRecord[]>
   consumeInputs(tx: Tx, taskId: string, ids: string[], runId: string): Promise<void>
+  isHostEnabled(tx: Tx): Promise<boolean>
   getSettings(tx: Tx, lock: boolean): Promise<PluginSettings>
   saveSettings(tx: Tx, settings: PluginSettings, expectedVersion: number): Promise<boolean>
   unsettledTasks(tx: Tx, query: PageQuery): Promise<Page<Pick<Task, 'id' | 'owner_id'>>>

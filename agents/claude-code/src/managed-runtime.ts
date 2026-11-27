@@ -1,5 +1,6 @@
 import { createHash, randomUUID } from 'node:crypto'
 import * as E from '../../../internal/types/managed-execution.js'
+import type { RuntimeQuestionLookup, RuntimeQuestionTarget } from '../../../internal/types/native-execution.js'
 import { hasOrdinaryTurn } from './agent.js'
 import { CP_URL, cpAuthHeaders } from './config.js'
 import { ownManagedSession } from './managed-sessions.js'
@@ -28,7 +29,6 @@ function sdkSessionId(sessionId: string): string {
   const hex = bytes.toString('hex', 0, 16)
   return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`
 }
-export interface NativeTarget extends E.RuntimeInterruptInput { workspace_id: string; session_id: string }
 
 /** One server instance, no eviction. Every mutation before launching work is
  * synchronous; dispatch and fence therefore have one linearization point.
@@ -141,7 +141,7 @@ export function createManagedRuntime() {
       return { outcome: 'delivered', execution: copy(entry.fact) }
     },
   }
-  function native(input: NativeTarget) {
+  function native(input: RuntimeQuestionLookup) {
     if (input.workspace_id !== managedWorkspaceId) runtimeError(404, 'not_found')
     target(input)
     const entry = entries.get(input.dispatch_key)
@@ -154,12 +154,12 @@ export function createManagedRuntime() {
     port,
     // Managed HTTP authenticates callers before these execution-bound checks.
     nativeResponses: {
-      pending(input: NativeTarget) {
+      pending(input: RuntimeQuestionLookup) {
         const question = native(input)?.turn.pending
-        return question?.requestId === input.request_id
-          ? structuredClone({ requestId: question.requestId, questions: question.questions }) : null
+        if (!question || input.request_id && question.requestId !== input.request_id) return null
+        return structuredClone({ requestId: question.requestId, questions: question.questions })
       },
-      respond(input: NativeTarget, responseId: string, answers: Record<string, string>): boolean {
+      respond(input: RuntimeQuestionTarget, responseId: string, answers: Record<string, string>): boolean {
         const entry = native(input)
         if (!entry) return false
         if (!responseId || Object.values(answers).some(value => typeof value !== 'string')) runtimeError(400, 'invalid_request')

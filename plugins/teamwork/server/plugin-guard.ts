@@ -1,39 +1,63 @@
-import { PluginGuardInputSchema } from '../../../internal/types/plugin-extensions.js'
+import {
+  PluginGuardInputSchema,
+  type PluginGuard,
+  type PluginGuardOutcome,
+} from '../../../internal/types/plugin-extensions.js'
 import { CommandError } from './authz.js'
-import type { LifecycleGuard, PluginGuard, Repos } from './ports.js'
+import type { LifecycleDependencies } from './lifecycle.js'
+import type { Clock, LifecycleGuard } from './ports.js'
 import { readSettings } from './protocol.js'
 
-/** A frozen PluginGuard is a preflight only. Host MUST hold the same Settings
- * lock across its final domain check and install/enable-state write. Returning
- * from check releases this transaction; registration alone is not mutual exclusion.
- * Until U1 supplies that transactional integration, a positive preflight must
- * not authorize a standalone Host write. */
-export function createPluginGuard(deps: { repos: Repos; lifecycle: LifecycleGuard }): PluginGuard {
+const denied = (code: string, message: string): PluginGuardOutcome => ({
+  allowed: false, code, message,
+})
+
+/** Settings are locked before the Host installation write on the same connection. */
+export function createPluginGuard(deps: LifecycleDependencies & {
+  lifecycle: LifecycleGuard
+  clock: Clock
+}): PluginGuard {
+  const { repos, lifecycle } = deps
   return {
-    async check(raw) {
+    async mutate(raw, mutation) {
       const parsed = PluginGuardInputSchema.safeParse(raw)
-      if (!parsed.success || parsed.data.plugin_id !== 'teamwork' ||
-          parsed.data.principal.role !== 'admin')
-        return { allowed: false, code: 'not_found', message: 'Plugin not found' }
+      if (!parsed.success || parsed.data.plugin_id !== 'teamwork' || parsed.data.principal.role !== 'admin') {
+        return denied('not_found', 'Plugin not found')
+      }
       const input = parsed.data
       const actor = { id: input.principal.id, kind: 'admin' as const }
       try {
-        const outcome = await deps.repos.withTx(async tx => {
-          const settings = await readSettings(deps.repos, tx, true)
-          return input.operation === 'uninstall'
-            ? deps.lifecycle.canUninstall(tx, actor)
-            : deps.lifecycle.canChange(tx, actor, {
-                command: 'disable', request_id: 'host-preflight', expected_version: settings.version,
-              })
+        if (!(await deps.isAdministrator(actor))) return denied('not_found', 'Plugin not found')
+        return await repos.withTx(async tx => {
+          const settings = await readSettings(repos, tx, true)
+          const disabling = input.operation === 'disable' || input.operation === 'uninstall'
+          if (disabling) {
+            const outcome = input.operation === 'uninstall'
+              ? await lifecycle.canUninstall(tx, actor)
+              : await lifecycle.canChange(tx, actor, {
+                  command: 'disable', request_id: 'host-disable', expected_version: settings.version,
+                })
+            if (!outcome.allowed) {
+              return denied(outcome.reason, `Plugin change denied: ${outcome.reason}`)
+            }
+          }
+          const changed = await mutation({
+            executeSql: async (sql, values) => (await tx.query(sql, values)).rowCount ?? 0,
+          })
+          if (!changed) return denied('not_found', 'Plugin not found')
+          if (disabling && settings.lifecycle !== 'disabled') {
+            const saved = await repos.saveSettings(tx, {
+              ...settings, lifecycle: 'disabled', version: settings.version + 1,
+              actor, updated_at: deps.clock.now().toISOString(),
+            }, settings.version)
+            if (!saved) throw new Error('Plugin lifecycle changed within transaction')
+          }
+          return { allowed: true }
         })
-        if (!outcome.allowed)
-          return { allowed: false, code: outcome.reason, message: `Plugin change denied: ${outcome.reason}` }
-        // Frozen check(input) has neither a Host mutation callback nor a shared Tx.
-        // Never return permission that can race an enable/start after this read.
-        return { allowed: false, code: 'atomic_change_required', message: 'Host plugin mutation requires a shared lifecycle transaction' }
       } catch (error) {
-        return { allowed: false, code: error instanceof CommandError ? error.body.code : 'unavailable',
-          message: error instanceof CommandError ? error.body.message : 'Plugin lifecycle check unavailable' }
+        return error instanceof CommandError
+          ? denied(error.body.code, error.body.message)
+          : denied('unavailable', 'Plugin lifecycle change unavailable')
       }
     },
   }

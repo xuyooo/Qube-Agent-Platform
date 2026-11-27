@@ -1,12 +1,14 @@
 import type { ComponentType } from 'react'
 import { z } from 'zod'
-import type { RespondRequest } from './api.js'
+import type { NativeQuestion } from '../../../internal/types/native-execution.js'
 
 export interface HostSessionViewProps {
   workspace_id: string
   session_id: string
   read_only: true
-  onRespond(questionRequestId: string, input: RespondRequest): Promise<void>
+  agent_type?: string
+  question?: NativeQuestion | null
+  onRespond(questionRequestId: string, answers: Record<string, string>): Promise<void>
 }
 export type HostSessionView = ComponentType<HostSessionViewProps>
 export const PluginManifestSchema = z.strictObject({

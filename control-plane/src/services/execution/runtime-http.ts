@@ -103,7 +103,7 @@ export function createManagedRuntimeTransport(connection: ManagedRuntimeConnecti
     },
   }
 
-  function nativeTarget(execution: E.ManagedExecution, requestId: string): Q.RuntimeQuestionTarget {
+  function nativeTarget(execution: E.ManagedExecution): Omit<Q.RuntimeQuestionTarget, 'request_id'> {
     if (
       execution.workspace_id !== connection.workspaceId ||
       execution.runtime_instance_id !== connection.instanceId ||
@@ -115,21 +115,25 @@ export function createManagedRuntimeTransport(connection: ManagedRuntimeConnecti
       execution_id: execution.id,
       workspace_id: execution.workspace_id,
       session_id: execution.session_id,
-      request_id: requestId,
     }
+  }
+
+  async function readPendingQuestion(execution: E.ManagedExecution, requestId?: string) {
+    if (connection.runtime !== 'claude-code') return null
+    const { dispatch_key, ...query } = nativeTarget(execution)
+    const path = keyedPath(Q.RUNTIME_QUESTION_ROUTE, dispatch_key)
+    const reply = await request('GET', urlWith(path, requestId ? { ...query, request_id: requestId } : query))
+    const pending = Q.RuntimeQuestionPendingSchema.parse(accepted(reply))
+    return pending.pending ? pending.question : null
   }
 
   const responses: NativeExecutionResponses = {
     async isPending(execution, requestId) {
-      if (connection.runtime !== 'claude-code') return false
-      const { dispatch_key, ...query } = nativeTarget(execution, requestId)
-      const path = keyedPath(Q.RUNTIME_QUESTION_ROUTE, dispatch_key)
-      const reply = await request('GET', urlWith(path, query))
-      return Q.RuntimeQuestionPendingSchema.parse(accepted(reply)).pending
+      return (await readPendingQuestion(execution, requestId)) !== null
     },
     async respond(execution, input) {
       if (connection.runtime !== 'claude-code') unavailable()
-      const target = nativeTarget(execution, input.request_id)
+      const target = { ...nativeTarget(execution), request_id: input.request_id }
       if (target.execution_id !== input.execution_id || target.session_id !== input.session_id) unavailable()
       const body = Q.RuntimeQuestionReplySchema.parse({
         ...target, response_id: input.response_id, answers: JSON.parse(input.answer) as unknown,
@@ -140,5 +144,5 @@ export function createManagedRuntimeTransport(connection: ManagedRuntimeConnecti
       }
     },
   }
-  return { port, responses }
+  return { port, responses, readPendingQuestion }
 }

@@ -85,7 +85,7 @@ export async function registerTeamwork<TServer extends TeamworkToolServer>(deps:
     registerArtifact: (context, input) => forOwner(context.principal.id).machine.agentCommands.registerArtifact(context, input),
   }
   const pluginCommands = createPluginCommands({ ...shared, isAdministrator: deps.isAdministrator })
-  const guard = createPluginGuard({ repos, lifecycle })
+  const guard = createPluginGuard({ repos, lifecycle, clock: deps.clock, isAdministrator: deps.isAdministrator })
   const scope: McpScopeRegistration<TServer> = createTeamworkScope({ repos, commands: agentCommands })
   const routes = createRoutes({
     commands,
@@ -115,7 +115,7 @@ export async function registerTeamwork<TServer extends TeamworkToolServer>(deps:
     routes,
     internalRoutes,
     workers,
-    /** Domain-only commands/guard, not a Host install/uninstall transaction. */
+    /** Domain lifecycle commands and the shared Host installation guard. */
     pluginCommands,
     guard,
     async stop(): Promise<void> {

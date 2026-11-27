@@ -1,4 +1,9 @@
+import type { PluginMutationTransaction } from '../../../../internal/types/plugin-extensions.js'
 import { pool } from './pool'
+
+export const standalonePluginMutation: PluginMutationTransaction = {
+  executeSql: async (sql, values) => (await pool.query(sql, values)).rowCount ?? 0,
+}
 
 /** Declares what surfaces a lazy plugin owns so the host can map
  *  panel-id / tool-renderer-name / tool-handler-pattern → pluginId and
@@ -62,8 +67,8 @@ export async function upsertPlugin(input: {
   description: string | null
   bundle: Buffer
   metadata: PluginMetadata | null
-}): Promise<void> {
-  await pool.query(
+}, tx: PluginMutationTransaction): Promise<boolean> {
+  const changed = await tx.executeSql(
     `INSERT INTO plugins (id, version, description, bundle, bundle_size, metadata)
      VALUES ($1, $2, $3, $4, $5, $6)
      ON CONFLICT (id) DO UPDATE SET
@@ -82,17 +87,16 @@ export async function upsertPlugin(input: {
       input.metadata,
     ],
   )
+  return changed > 0
 }
 
-export async function setPluginEnabled(id: string, enabled: boolean): Promise<boolean> {
-  const { rowCount } = await pool.query(
+export async function setPluginEnabled(id: string, enabled: boolean, tx: PluginMutationTransaction): Promise<boolean> {
+  return await tx.executeSql(
     'UPDATE plugins SET enabled = $1, updated_at = now() WHERE id = $2',
     [enabled, id],
-  )
-  return (rowCount ?? 0) > 0
+  ) > 0
 }
 
-export async function deletePlugin(id: string): Promise<boolean> {
-  const { rowCount } = await pool.query('DELETE FROM plugins WHERE id = $1', [id])
-  return (rowCount ?? 0) > 0
+export async function deletePlugin(id: string, tx: PluginMutationTransaction): Promise<boolean> {
+  return await tx.executeSql('DELETE FROM plugins WHERE id = $1', [id]) > 0
 }

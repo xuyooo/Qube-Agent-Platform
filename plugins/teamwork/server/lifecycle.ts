@@ -29,7 +29,9 @@ export function createLifecycleGuard(deps: LifecycleDependencies): LifecycleGuar
     async canStart(tx, actor) {
       if (!actor.id || !['owner', 'admin'].includes(actor.kind)) return denied('unauthorized')
       const settings = await readSettings(repos, tx, true)
-      if (settings.lifecycle === 'active') return { allowed: true }
+      if (settings.lifecycle === 'active') {
+        return await repos.isHostEnabled(tx) ? { allowed: true } : denied('disabled')
+      }
       return denied(settings.lifecycle === 'draining' ? 'draining' : 'disabled')
     },
     async canContinue(tx, raw) {
@@ -54,6 +56,7 @@ export function createLifecycleGuard(deps: LifecycleDependencies): LifecycleGuar
       if (settings.version !== command.expected_version)
         fail('version_conflict', 'Plugin settings version changed')
       if (command.command === 'disable') return shutdown(tx)
+      if (command.command === 'enable' && !(await repos.isHostEnabled(tx))) return denied('disabled')
       if (command.command === 'drain' && settings.lifecycle === 'disabled')
         return denied('disabled')
       return { allowed: true }

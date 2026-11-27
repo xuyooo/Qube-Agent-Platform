@@ -10,7 +10,7 @@ export type AuthenticatedPrincipal = z.infer<typeof AuthenticatedPrincipalSchema
 export const PluginGuardInputSchema = z.strictObject({
   principal: AuthenticatedPrincipalSchema,
   plugin_id: z.string().min(1),
-  operation: z.enum(['disable', 'uninstall']),
+  operation: z.enum(['upsert', 'enable', 'disable', 'uninstall']),
 })
 export type PluginGuardInput = z.infer<typeof PluginGuardInputSchema>
 export const PluginGuardOutcomeSchema = z.discriminatedUnion('allowed', [
@@ -22,12 +22,15 @@ export const PluginGuardOutcomeSchema = z.discriminatedUnion('allowed', [
   }),
 ])
 export type PluginGuardOutcome = z.infer<typeof PluginGuardOutcomeSchema>
-export interface PluginGuard {
-  check(input: PluginGuardInput): Promise<PluginGuardOutcome>
+/** The callback uses the guard's transaction and must only write the installation row. */
+export interface PluginMutationTransaction {
+  executeSql(sql: string, parameters: unknown[]): Promise<number>
 }
-/** Duplicate IDs throw. Missing guard returns null. A thrown check fails closed.
- * This registry is not a lock: the guard's domain transaction owns concurrency.
- */
+export type PluginMutation = (tx: PluginMutationTransaction) => Promise<boolean>
+export interface PluginGuard {
+  mutate(input: PluginGuardInput, mutation: PluginMutation): Promise<PluginGuardOutcome>
+}
+/** Duplicate IDs throw. The registered guard owns the domain transaction. */
 export interface PluginGuardRegistry {
   register(pluginId: string, guard: PluginGuard): void
   get(pluginId: string): PluginGuard | null

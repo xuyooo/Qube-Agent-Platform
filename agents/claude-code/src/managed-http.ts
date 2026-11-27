@@ -31,7 +31,7 @@ type RuntimeReply =
   | E.RuntimeExecutionFact
   | E.RuntimeFenceOutcome
   | E.RuntimeInterruptOutcome
-  | { pending: boolean }
+  | Q.RuntimeQuestionPending
   | { accepted: boolean }
 
 async function execute(c: Context, action: () => Promise<RuntimeReply>) {
@@ -106,13 +106,18 @@ export function registerManagedRoutes(app: Hono) {
     const denied = authenticate(c)
     if (denied) return denied
     const query = params(c)
-    const input = Q.RuntimeQuestionTargetSchema.safeParse(query && {
+    const input = Q.RuntimeQuestionLookupSchema.safeParse(query && {
       ...query, dispatch_key: c.req.param('key'),
     })
     if (!input.success || !query || Object.hasOwn(query, 'dispatch_key') || c.req.raw.body !== null) {
       return error(c, 400, 'invalid_request')
     }
-    return execute(c, async () => ({ pending: managedRuntime.nativeResponses.pending(input.data) !== null }))
+    return execute(c, async () => {
+      const pending = managedRuntime.nativeResponses.pending(input.data)
+      return pending
+        ? { pending: true, question: Q.NativeQuestionSchema.parse(pending) }
+        : { pending: false }
+    })
   })
 
   app.post(Q.RUNTIME_QUESTION_ROUTE, async c => {

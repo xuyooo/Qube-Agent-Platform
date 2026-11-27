@@ -410,6 +410,10 @@ export class InMemoryRepos implements Repos {
         s.inputs.set(id, { ...row, consumed_by_run_id: run })
     }
   }
+  async isHostEnabled(tx: C.Tx) {
+    await this.getSettings(tx, false)
+    return true
+  }
   async getSettings(tx: C.Tx, _lock: boolean) {
     return structuredClone(this.data(tx).settings)
   }
