@@ -116,7 +116,7 @@ setBridgeFactory(async (sessionId, managed) => {
     args: ['acp', '--with-builtin', 'developer,summon'],
     cwd: WORKSPACE_DIR,
     env: { GOOSE_PATH_ROOT: dataDir },
-    managedProcessGroup: managed,
+    managedProcessGroup: !!managed,
     sessionIdCodec: sessionDirCodec(sessionId),
     clientCapabilitiesMeta: { goose: { customNotifications: true } },
     onExtNotification: (method, params) => trackExtNotification(sessionId, method, params),

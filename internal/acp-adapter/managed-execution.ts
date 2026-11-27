@@ -27,10 +27,11 @@ interface ManagedConfig {
   workspaceDir: string
   workspaceId?: string
   cpUrl?: string
+  mcpInLaunch: boolean
   loadMcpServers(): McpServer[]
   ordinaryOwns(sessionId: string): boolean
   bridgeReady(): boolean
-  openBridge(sessionId: string): Promise<AgentBridge>
+  openBridge(sessionId: string, credential: string): Promise<AgentBridge>
   recordUsage?(sessionId: string, usage: unknown): void
 }
 
@@ -71,6 +72,7 @@ export function createManagedAcp(config: ManagedConfig) {
   }
 
   function sessionMcpServers(credential: string): McpServer[] {
+    if (config.mcpInLaunch) return []
     const servers = config.loadMcpServers()
     const platform = servers.find(server => server.name === 'tos-platform')
     if (!config.cpUrl || !platform || !('type' in platform) || platform.type !== 'http') {
@@ -88,14 +90,14 @@ export function createManagedAcp(config: ManagedConfig) {
 
   async function run(
     entry: Entry, sessionId: string, input: E.RuntimeDispatchInput,
-    binding: ReturnType<typeof bindings.read>, mcpServers: McpServer[],
+    binding: ReturnType<typeof bindings.read>, mcpServers: McpServer[], credential: string,
   ) {
     const storageSessionId = acpBridgeSessionId(sessionId)
     let bridge: AgentBridge | undefined
     let sent = false
     let stopped = false
     try {
-      bridge = await config.openBridge(storageSessionId)
+      bridge = await config.openBridge(storageSessionId, credential)
       if (!bridge.settleManaged) throw new Error('Managed process lifecycle unavailable')
       if (entry.stop) {
         const settled = await bridge.settleManaged()
@@ -224,7 +226,7 @@ export function createManagedAcp(config: ManagedConfig) {
     executions.add(input.execution_id)
     live.set(storageSessionId, entry)
     const accepted = snapshot(entry)
-    void run(entry, sessionId, input, binding, mcpServers)
+    void run(entry, sessionId, input, binding, mcpServers, credential)
     return Promise.resolve(accepted)
   }
 

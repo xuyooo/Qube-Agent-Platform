@@ -32,6 +32,7 @@ const ACP_AUTH_REQUIRED = -32000
 export interface AcpAgentServerConfig {
   agentType: string
   managedRuntime?: 'codex' | 'goose' | 'dsh'
+  managedMcpInLaunch?: boolean
   capabilities: AgentCapabilities
   keepFiles: Set<string>
   workspaceDir: string
@@ -80,7 +81,7 @@ export function createAcpAgentApp(config: AcpAgentServerConfig) {
   // dir, wired through env at spawn) can prepare it up front. Factories that
   // don't need it (codex, whose native ids are already platform UUIDs) just
   // ignore the argument.
-  type BridgeFactory = (sessionId: string, managed?: boolean) => Promise<AgentBridge>
+  type BridgeFactory = (sessionId: string, managed?: { sessionToken: string }) => Promise<AgentBridge>
   let bridgeFactory: BridgeFactory | null = null
   const sessionBridges = new Map<string, AgentBridge>()
   const ordinaryAdmissions = new Map<string, number>()
@@ -89,13 +90,14 @@ export function createAcpAgentApp(config: AcpAgentServerConfig) {
     workspaceDir: config.workspaceDir,
     workspaceId: config.workspaceId,
     cpUrl: config.cpUrl,
+    mcpInLaunch: config.managedMcpInLaunch ?? false,
     loadMcpServers: config.loadMcpServers,
     recordUsage: config.recordUsage,
     bridgeReady: () => bridgeFactory !== null,
     ordinaryOwns: sessionId => ordinaryAdmissions.has(sessionId) || sessionBridges.has(sessionId),
-    openBridge: async sessionId => {
+    openBridge: async (sessionId, sessionToken) => {
       if (!bridgeFactory) throw new Error('ACP bridge factory not initialized')
-      return bridgeFactory(sessionId, true)
+      return bridgeFactory(sessionId, { sessionToken })
     },
   })
   // Per-session count of turns currently in flight. A reference count, not a

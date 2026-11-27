@@ -101,7 +101,7 @@ const BRIDGE_OPTS = {
 }
 
 setBridgeFactory(async (_sessionId, managed) => {
-  const b = new AcpBridge({ ...BRIDGE_OPTS, managedProcessGroup: managed })
+  const b = new AcpBridge({ ...BRIDGE_OPTS, managedProcessGroup: !!managed })
   try {
     await b.start()
     return b

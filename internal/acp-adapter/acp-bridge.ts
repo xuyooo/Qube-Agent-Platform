@@ -11,7 +11,7 @@
 import { type ChildProcess, spawn } from 'node:child_process'
 import { readFileSync, readdirSync } from 'node:fs'
 import { createInterface } from 'node:readline'
-import { setTimeout as delay } from 'node:timers/promises'
+import { waitForProcessGroupExit } from './managed-process.js'
 import { trackAcpChild } from './managed-mount-namespace.js'
 import { Readable, Writable } from 'node:stream'
 import {
@@ -507,16 +507,7 @@ export class AcpBridge {
       return false
     }
     this.destroy()
-    const deadline = Date.now() + 3_000
-    do {
-      try {
-        process.kill(-pid, 0)
-      } catch (error) {
-        return (error as NodeJS.ErrnoException).code === 'ESRCH'
-      }
-      await delay(50)
-    } while (Date.now() < deadline)
-    return false
+    return waitForProcessGroupExit(pid)
   }
 
   /**
