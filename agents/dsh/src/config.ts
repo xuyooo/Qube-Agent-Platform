@@ -352,7 +352,7 @@ function providerApi(providerType: string): string {
  * composition. HTTP entries carry the session token so cp's proxy can resolve
  * the session on the way out; stdio entries are local processes and need none.
  */
-function buildMcpServers(): McpServerSpec[] {
+function buildMcpServers(managedSessionToken?: string): McpServerSpec[] {
   if (!CP_URL || !WORKSPACE_ID) return []
   const servers: McpServerSpec[] = []
 
@@ -366,7 +366,13 @@ function buildMcpServers(): McpServerSpec[] {
   // endpoint answers 401 — a pod predating token delivery has none and needs a
   // rebuild, the same trade-off the other cp calls here already make.
   Object.assign(platformHeaders, cpAuthHeaders())
-  if (_sessionToken !== undefined) platformHeaders['X-Session-Token'] = _sessionToken
+  const platformToken = managedSessionToken ?? _sessionToken
+  if (managedSessionToken) {
+    for (const name of Object.keys(platformHeaders)) {
+      if (name.toLowerCase() === 'x-session-token') delete platformHeaders[name]
+    }
+  }
+  if (platformToken !== undefined) platformHeaders['X-Session-Token'] = platformToken
   servers.push({ name: 'platform', url: `${CP_URL}/mcp`, headers: platformHeaders })
 
   for (const [name, cfg] of Object.entries(_userMcpServers)) {
@@ -376,7 +382,7 @@ function buildMcpServers(): McpServerSpec[] {
       for (const [k, v] of Object.entries(cfg.headers ?? {})) {
         if (typeof v === 'string') headers[k] = v
       }
-      if (_sessionToken !== undefined) headers['X-Session-Token'] = _sessionToken
+      if (!managedSessionToken && _sessionToken !== undefined) headers['X-Session-Token'] = _sessionToken
       servers.push({ name, url: cfg.url, headers })
     } else if (cfg.command) {
       servers.push({ name, command: cfg.command, args: cfg.args ?? [], env: cfg.env ?? {} })
@@ -392,10 +398,13 @@ const RUNTIME_LAUNCHER = fileURLToPath(new URL('./runtime/launcher.js', import.m
  * Everything one runtime process needs, resolved at spawn time so a reloaded
  * config and a freshly minted session token both land on the next turn.
  */
-export function buildLaunchSpec(sessionId: string): DshLaunchSpec {
+export function buildLaunchSpec(sessionId: string, managedSessionToken?: string): DshLaunchSpec {
   const rc = loadRuntimeConfig()
   if (!rc) throw new Error('dsh agent has no runtime config — cp config was never loaded')
 
+  if (managedSessionToken && (!CP_URL || !WORKSPACE_ID || !cpAuthHeaders().Authorization)) {
+    throw new Error('Managed platform MCP credentials are unavailable')
+  }
   const configPath = writeCordisConfig({
     sessionId,
     workspaceDir: WORKSPACE_DIR,
@@ -406,7 +415,7 @@ export function buildLaunchSpec(sessionId: string): DshLaunchSpec {
       model: rc.model,
       apiKeyEnv: PROVIDER_KEY_ENV,
     },
-    mcpServers: buildMcpServers(),
+    mcpServers: buildMcpServers(managedSessionToken),
   })
 
   return {

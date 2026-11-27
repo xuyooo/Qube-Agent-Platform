@@ -35,6 +35,7 @@ export interface DshBridgeOptions {
    * existing one), and dsh takes the platform id verbatim.
    */
   sessionId: string
+  managed?: boolean
   /**
    * Resolved once, on the first prompt rather than at construction. The
    * composition a dsh runtime boots with carries the session's MCP servers,
@@ -54,6 +55,7 @@ export class DshBridge {
   private started = false
   /** Set when the user stops the turn, so a runtime ended for it reads as a cancel. */
   private cancelRequested = false
+  private managedCancel: AbortController | undefined
 
   constructor(private readonly options: DshBridgeOptions) {}
 
@@ -67,7 +69,7 @@ export class DshBridge {
   private async ensureRuntime(sessionId: string): Promise<DshRuntime> {
     if (this.runtime !== undefined) return this.runtime
     const spec = await this.options.resolveLaunch(sessionId)
-    const runtime = new DshRuntime(spec, this.options.cwd)
+    const runtime = new DshRuntime(spec, this.options.cwd, this.options.managed)
     try {
       await runtime.start()
     } catch (error) {
@@ -134,9 +136,11 @@ export class DshBridge {
     const turn = createTurnAccumulator()
     const translator = new DshEventTranslator(turn)
     this.cancelRequested = false
+    this.managedCancel = this.options.managed ? new AbortController() : undefined
 
     try {
       const runtime = await this.ensureRuntime(sessionId)
+      if (this.managedCancel?.signal.aborted) return { stopReason: 'cancelled' }
       await runtime.runTurn(sessionId, promptText, (notification) => {
         const updates =
           notification.method === 'session.event'
@@ -145,8 +149,10 @@ export class DshBridge {
               ? translator.translateStream(notification.params.frame)
               : []
         for (const update of updates) this.emit(update)
-      })
+      }, this.managedCancel?.signal)
+      if (this.options.managed && !turn.end) throw new Error('Managed DSH turn ended without a terminal record')
     } catch (error) {
+      if (this.options.managed) throw error
       if (this.destroyed || this.cancelRequested) return { stopReason: 'cancelled' } as PromptResponse
       // A runtime that died mid-turn is gone; the next prompt spawns a fresh
       // one, which resumes the session from its log.
@@ -172,6 +178,10 @@ export class DshBridge {
    * runtime resumes it.
    */
   async cancel(sessionId: string): Promise<void> {
+    if (this.options.managed) {
+      if (this.sessionId === sessionId) this.managedCancel?.abort()
+      return
+    }
     const runtime = this.runtime
     if (runtime === undefined) return
     this.cancelRequested = true
@@ -185,6 +195,17 @@ export class DshBridge {
 
   isAlive(): boolean {
     return this.started && !this.destroyed
+  }
+
+  async settleManaged(): Promise<boolean> {
+    if (!this.options.managed) return false
+    this.destroyed = true
+    this.handler = undefined
+    const runtime = this.runtime
+    if (runtime === undefined) return true
+    const settled = await runtime.settleManaged()
+    this.runtime = undefined
+    return settled
   }
 
   destroy(): void {

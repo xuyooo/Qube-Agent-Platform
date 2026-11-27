@@ -16,6 +16,8 @@
 import { type ChildProcessByStdio, spawn } from 'node:child_process'
 import type { Readable, Writable } from 'node:stream'
 import { JsonRpcLineTransport } from '@deepseek-ai/dsh-sdk-protocol'
+import { trackAcpChild } from '../acp-adapter/managed-mount-namespace.js'
+import { waitForProcessGroupExit } from '../acp-adapter/managed-process.js'
 import type { DshNotification } from './types.js'
 
 /** Everything needed to spawn one runtime, resolved at launch time. */
@@ -54,20 +56,27 @@ export class DshRuntime {
   private stderrTail = ''
   private exited: Promise<string> | undefined
   private hasExited = false
+  private groupId: number | undefined
 
   constructor(
     private readonly spec: DshLaunchSpec,
     private readonly cwd: string,
+    private readonly managed = false,
   ) {}
 
   /** Spawn the runtime and complete the handshake. */
   async start(): Promise<void> {
+    const env = { ...this.spec.env }
+    delete env.MANAGED_RUNTIME_TOKEN
     const child = spawn(this.spec.command, this.spec.args, {
       cwd: this.cwd,
-      env: this.spec.env,
+      env,
       stdio: ['pipe', 'pipe', 'pipe'],
+      detached: this.managed && process.platform === 'linux',
     })
+    trackAcpChild(child)
     this.child = child
+    if (this.managed && process.platform === 'linux') this.groupId = child.pid
     child.stderr.setEncoding('utf8')
     child.stderr.on('data', (chunk: string) => {
       this.stderrTail = (this.stderrTail + chunk).slice(-STDERR_TAIL_BYTES)
@@ -113,10 +122,17 @@ export class DshRuntime {
     sessionId: string,
     text: string,
     onNotification: (notification: DshNotification) => void,
+    managedCancel?: AbortSignal,
   ): Promise<void> {
     const transport = this.requireTransport()
     let messageId: string | undefined
     let admitted = false
+    let cancelSent = false
+    const cancelAdmittedTurn = () => {
+      if (!admitted || cancelSent || !managedCancel?.aborted) return
+      cancelSent = true
+      void this.cancel(sessionId).catch(() => {})
+    }
     const early: DshNotification[] = []
     let settle!: () => void
     const done = new Promise<void>((resolve) => {
@@ -127,6 +143,7 @@ export class DshRuntime {
       if (!admitted) {
         if (!admits(notification, messageId)) return
         admitted = true
+        cancelAdmittedTurn()
       }
       onNotification(notification)
       if (notification.method === 'session.status' && notification.params.status === 'idle') settle()
@@ -139,6 +156,7 @@ export class DshRuntime {
     }
 
     this.listeners.add(listener)
+    managedCancel?.addEventListener('abort', cancelAdmittedTurn)
     try {
       const receipt = (await this.untilExit(
         transport.request('session/prompt', {
@@ -154,6 +172,7 @@ export class DshRuntime {
       await this.untilExit(done)
     } finally {
       this.listeners.delete(listener)
+      managedCancel?.removeEventListener('abort', cancelAdmittedTurn)
     }
   }
 
@@ -182,7 +201,19 @@ export class DshRuntime {
       }
     }
     transport.close()
-    if (!this.hasExited) child.kill('SIGTERM')
+    if (!this.hasExited) {
+      if (this.groupId && child.exitCode === null && child.signalCode === null) {
+        try { process.kill(-this.groupId, 'SIGTERM') } catch { /* runtime exited */ }
+      } else {
+        child.kill('SIGTERM')
+      }
+    }
+  }
+
+  async settleManaged(): Promise<boolean> {
+    const groupId = this.groupId
+    await this.close()
+    return groupId !== undefined && await waitForProcessGroupExit(groupId)
   }
 
   private requireTransport(): JsonRpcLineTransport {
