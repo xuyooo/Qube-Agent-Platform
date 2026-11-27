@@ -68,9 +68,15 @@ export function createRepos(pool: Pick<Pool, 'connect'>): Repos {
     },
     async appendEvent(tx, input) {
       const { id: _id, ...row } = C.EventSchema.parse({ ...input, id: '0' })
-      // Serialize allocation per task, so a later committed activity page cannot
-      // overtake an earlier uncommitted event for that task.
-      await tx.query('SELECT id FROM teamwork_v3_tasks WHERE id=$1 FOR UPDATE', [row.task_id])
+      // Board invalidations resume by owner-wide id. Allocate under the owner
+      // lock before INSERT so a later visible id cannot overtake an open commit.
+      const { rows: [task] } = await tx.query<{ owner_id: string }>(
+        'SELECT owner_id FROM teamwork_v3_tasks WHERE id=$1 FOR UPDATE', [row.task_id],
+      )
+      if (!task) throw new Error('Event task not found')
+      await tx.query(
+        "SELECT pg_advisory_xact_lock(hashtextextended('teamwork:events:' || $1, 0))", [task.owner_id],
+      )
       const result = await insert(
         tx,
         'events',
