@@ -36,7 +36,7 @@ export function createAgentCommands(
     input: C.ReportInput | C.RegisterArtifactInput,
   ): Promise<C.CommandResponse | C.RegisterArtifactOutcome> {
     return repos.withTx(async (tx) => {
-      const { task, run, submitted, actor } = await agentTask(repos, tx, context, input.run_ref)
+      const { task, run, submitted, actor } = await agentTask(repos, tx, context, input.run_ref, operation === 'submit_review' ? 'coordinator' : 'either')
       // A post-submit epoch is only a replay candidate. No new write may use it.
       if (submitted && operation !== 'submit_review')
         fail('invalid_transition', 'Submission has frozen this turn')
@@ -83,7 +83,7 @@ export function createAgentCommands(
           new Set(input.result.artifact_ids).size !== input.result.artifact_ids.length ||
           input.result.artifact_ids.some(
             (id) =>
-              !artifacts.some((a) => a.id === id && a.run_id === run.id && a.work_item_id === null),
+              !artifacts.some((a) => a.id === id && a.run_id === run.id && a.work_item_id === run.work_item_id),
           )
         )
           fail('invalid_transition', 'Artifact is not registered to this run')
@@ -116,12 +116,12 @@ export function createAgentCommands(
         } else if (operation === 'register_artifact' && 'relative_path' in input) {
           if (run.result) fail('invalid_transition', 'Reported manifest is immutable')
           const resources = (await repos.resources(tx, task.id)).filter(
-            (r) => !r.replaced_by && r.state !== 'orphan',
+            (r) => !r.replaced_by && r.state !== 'orphan' && r.workspace_id === context.workspace_id,
           )
           if (
             resources.length !== 1 ||
             resources[0].type !== 'mount' ||
-            resources[0].workspace_id !== task.coordinator_id ||
+            resources[0].workspace_id !== context.workspace_id ||
             resources[0].state !== 'ready' ||
             resources[0].observed_mode !== 'read_write' ||
             !resources[0].external_id
@@ -137,7 +137,7 @@ export function createAgentCommands(
           artifact = C.ArtifactSchema.parse({
             id: randomUUID(),
             task_id: task.id,
-            work_item_id: null,
+            work_item_id: run.work_item_id,
             run_id: run.id,
             path,
             checksum: input.checksum,

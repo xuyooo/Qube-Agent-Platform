@@ -4,7 +4,7 @@
 
 ## 运行条件
 
-- 固定 A0 的实际镜像摘要，并部署包含专用挂载探测的 Runtime、Control Plane 和自带环境 runner 镜像。
+- 托管执行发布采用单活 Control Plane，以共享现有进程内 turn gate。固定 A0 的实际镜像摘要，并部署包含专用挂载探测的 Runtime、Control Plane 和自带环境 runner 镜像。
 - Teamwork 当前接入静态工作区。现有静态工作区加入 Teamwork 前按原运维流程重建，使工作区 Secret 获得对应 Runtime 凭据，并应用独立的挂载卷、侧车配置和 Service 端口。普通挂载继续走原 AFS。
 - 每个环境生成独立的 32 字节 base64url 密钥。Control Plane 的 `TEAMWORK_RUNTIME_KEYS_FILE` 指向 JSON，键为可信环境 ID。对应 runner 的 `TEAMWORK_RUNTIME_KEY_FILE` 只包含本环境的密钥。工作区 Secret 只含从该密钥派生的本工作区 Runtime Bearer。
 - 独立 Controller 使用支持 POSIX 锁的独占持久盘。托管 SQLite 路径为 `/var/lib/teamwork/store/controller.db`。使用 A0 的 Controller 配置，普通监听地址填 `127.0.0.1:9100`，普通数据库填 `/tmp/legacy-controller.db`，托管监听填 `0.0.0.0:9102`。Controller Secret 包含 `controller.toml`、服务端证书、私钥、客户端 CA 和授权调用方 DER 叶证书。

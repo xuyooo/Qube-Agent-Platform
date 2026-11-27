@@ -17,6 +17,7 @@ import { createTeamworkScope } from './scope-resolver.js'
 import { createStateMachine } from './state-machine.js'
 import { loadWorkflowTemplate } from './templates.js'
 import type { TeamworkToolServer } from './tools.js'
+import { createMemberTools } from './tools-members.js'
 
 export interface TeamworkDependencies<TServer extends TeamworkToolServer> {
   /** Host migrates first and starts boss. Both must use the same database;
@@ -26,6 +27,8 @@ export interface TeamworkDependencies<TServer extends TeamworkToolServer> {
   clock: CoordinatorDependencies['clock']
   execution: CoordinatorDependencies['execution']
   afs: CoordinatorDependencies['afs']
+  authorizeAssignees?: CoordinatorDependencies['authorizeAssignees']
+  listAssignees?: CoordinatorDependencies['listAssignees']
   resolveTarget: CoordinatorDependencies['resolveTarget']
   /** Host-authenticated owner/admin scope; never body/query owner or actor.
    * CP's JWT sub/role and workspace credentials must be mapped by I1b. */
@@ -55,7 +58,10 @@ export async function registerTeamwork<TServer extends TeamworkToolServer>(deps:
   const queue = createQueue(deps.boss)
   const lifecycle = createLifecycleGuard({ repos, isAdministrator: deps.isAdministrator })
   const shared = { repos, queue, lifecycle, clock: deps.clock, execution: deps.execution }
-  const coordinator = createCoordinatorFactory({ ...shared, afs: deps.afs, resolveTarget: deps.resolveTarget })
+  const coordinator = createCoordinatorFactory({
+    ...shared, afs: deps.afs, resolveTarget: deps.resolveTarget,
+    authorizeAssignees: deps.authorizeAssignees, listAssignees: deps.listAssignees,
+  })
   function forOwner(ownerId: string) {
     const domain = coordinator(ownerId)
     const machine = createStateMachine({ ...shared, ...domain, workflow })
@@ -86,11 +92,14 @@ export async function registerTeamwork<TServer extends TeamworkToolServer>(deps:
   }
   const pluginCommands = createPluginCommands({ ...shared, isAdministrator: deps.isAdministrator })
   const guard = createPluginGuard({ repos, lifecycle, clock: deps.clock, isAdministrator: deps.isAdministrator })
-  const scope: McpScopeRegistration<TServer> = createTeamworkScope({ repos, commands: agentCommands })
+  const members = deps.authorizeAssignees
+    ? createMemberTools({ repos, queue, clock: deps.clock, authorizeAssignees: deps.authorizeAssignees })
+    : undefined
+  const scope: McpScopeRegistration<TServer> = createTeamworkScope({ repos, commands: agentCommands, members, listAssignees: deps.listAssignees })
   const routes = createRoutes({
     commands,
     authenticate: deps.authenticate,
-    capabilities: createCapabilities({ repos, runtimeStatus: deps.runtimeStatus }),
+    capabilities: createCapabilities({ repos, runtimeStatus: deps.runtimeStatus, members: !!members }),
     checkProtocol: createProtocolChecker({ repos, readProtocolMajor: deps.readProtocolMajor }),
     pluginCommand: pluginCommands.handle,
     events: deps.events,

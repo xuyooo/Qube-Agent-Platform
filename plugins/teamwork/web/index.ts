@@ -7,6 +7,7 @@ import { TeamworkBoard } from './board/Board.js'
 import boardStyles from './board/board.css'
 import { TeamworkDetail, type ReadSession } from './detail/Detail.js'
 import detailStyles from './detail/detail.css'
+import memberStyles from './detail/work-items/work-items.css'
 import { subscribeToTeamwork } from './sse.js'
 
 interface TeamworkHost {
@@ -69,7 +70,7 @@ function TeamworkApp() {
 if (!document.getElementById('teamwork-plugin-css')) {
   const style = document.createElement('style')
   style.id = 'teamwork-plugin-css'
-  style.textContent = boardStyles + '\n' + detailStyles
+  style.textContent = [boardStyles, detailStyles, memberStyles].join('\n')
   document.head.appendChild(style)
 }
 host.registerPlugin({ id: 'teamwork', fleetApp: { id: 'teamwork', Component: TeamworkApp } })

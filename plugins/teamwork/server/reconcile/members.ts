@@ -33,7 +33,11 @@ export function createMemberReconciler(deps: Dependencies) {
         !(await isMemberPlanFrozen(repos, tx, task.id)) || !(await lifecycle.canContinue(tx, task)).allowed) return null
     const history = await allPages(query => repos.runs(tx, id, query))
     const coordinator = latestCoordinator(history)
-    if (!coordinator?.outcome_applied_at || !terminalRun(coordinator) || coordinator.dispatch_epoch !== task.dispatch_epoch) return null
+    if (!coordinator?.outcome_applied_at || !terminalRun(coordinator) || coordinator.dispatch_epoch !== task.dispatch_epoch)
+      return null
+    // The existing coordinator retry path owns definite-not-sent retry windows.
+    if (coordinator.status === 'failed' && coordinator.failure?.safe_to_retry && coordinator.next_retry_at)
+      return null
     return { task, runs: history, items: await allPages(query => repos.workItems(tx, id, query)) }
   }
 
@@ -82,9 +86,15 @@ export function createMemberReconciler(deps: Dependencies) {
       } else if (item.status === 'running' && !state.runs.some(run => run.work_item_id === item.id && !terminalRun(run))) {
         const previous = lastAttempt(state.runs, item.id)
         // Only an explicitly resumed control epoch can restart work stopped by a pause.
-        if (previous?.status === 'interrupted' && previous.outcome_applied_at &&
-            previous.dispatch_epoch < state.task.dispatch_epoch) {
-          await updateItem(tx, state.task, item, { status: 'ready', blocked_reason: null })
+        if (previous?.outcome_applied_at && terminalRun(previous) && previous.dispatch_epoch < state.task.dispatch_epoch) {
+          if (previous.status === 'interrupted') {
+            await updateItem(tx, state.task, item, { status: 'ready', blocked_reason: null })
+          } else {
+            await updateItem(tx, state.task, item, { status: 'blocked', blocked_reason: {
+              code: 'execution_failed', message: 'The previous run settled after the control epoch changed',
+              run_id: previous.id, resource_id: null,
+            } })
+          }
         }
       }
     }
@@ -147,18 +157,25 @@ export function createMemberReconciler(deps: Dependencies) {
     if (state.runs.some(run => !terminalRun(run))) return
     const settled = state.items.filter(item => item.status === 'submitted' || failedItem(item))
     const allRequiredDone = state.items.every(item => !item.required || item.status === 'done')
-    if (!settled.length && !allRequiredDone) return
-    const milestone = createHash('sha256').update(JSON.stringify(state.items.map(item =>
-      [item.id, item.version, item.status, item.result_run_id]))).digest('hex')
+    const inputs = await repos.pendingInputs(tx, state.task.id)
+    if (!settled.length && !allRequiredDone && !inputs.length) return
+    const graph = createHash('sha256').update(JSON.stringify(state.items.map(
+      item => [item.id, item.version, item.status, item.result_run_id],
+    ))).digest('hex')
+    const milestone = inputs.length
+      ? createHash('sha256').update(JSON.stringify([graph, inputs.map(input => input.id)])).digest('hex')
+      : graph
     const scope = 'teamwork:member-summary:' + state.task.id
     if (await repos.getCommand(tx, scope, milestone)) return
     if (!(await claim(tx, state, null))) return
     const time = now()
-    if (!(await repos.claimCommand(tx, {
+    const receipt = {
       scope_key: scope, request_id: milestone, payload_hash: milestone,
-      actor: system, status: 'accepted', response: { task_id: state.task.id },
+      actor: system, status: 'accepted' as const, response: { task_id: state.task.id },
       created_at: time, completed_at: time,
-    }))) fail('idempotency_conflict', 'Member summary already queued')
+    }
+    if (!(await repos.claimCommand(tx, receipt))) fail('idempotency_conflict', 'Member summary already queued')
+    if (graph !== milestone) await repos.claimCommand(tx, { ...receipt, request_id: graph, payload_hash: graph })
   }
 
   return async function advance(taskId: string): Promise<boolean> {

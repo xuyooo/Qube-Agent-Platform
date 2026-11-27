@@ -26,7 +26,7 @@ export interface RunDependencies {
     task: C.Task,
     run: C.Run,
   ): Promise<
-    Pick<E.PrepareExecutionInput, 'expected_runtime_instance_id' | 'prompt' | 'session_id'>
+    Pick<E.PrepareExecutionInput, 'expected_runtime_instance_id' | 'prompt' | 'session_id'> & { inputIds?: string[] }
   >
 }
 
@@ -339,6 +339,14 @@ export function createRunLifecycle(deps: RunDependencies): RunLifecycle {
       else
         await saveTask(tx, task, { status: 'in_progress', blocked_reason: null, next_run_at: null })
     }
+    if (run.kind === 'coordinator' && run.status === 'succeeded' && current) {
+      const inputs = await repos.getCommand(tx, scope(run.id), 'prepare-inputs')
+      const raw = inputs?.response
+      const ids = raw && typeof raw === 'object' && !Array.isArray(raw) && Array.isArray(raw.ids)
+        ? raw.ids.filter((id): id is string => typeof id === 'string')
+        : []
+      if (ids?.length) await repos.consumeInputs(tx, task.id, ids, run.id)
+    }
     // Task control/resource convergence belongs to T5/T3; never turn execution success into done.
     await save(tx, { ...run, outcome_applied_at: now() }, run.applied_exec_seq)
     await event(tx, run, 'outcome', { status: run.status, current, business_applied: eligible })
@@ -456,8 +464,9 @@ export function createRunLifecycle(deps: RunDependencies): RunLifecycle {
           if (ended(run) || current.input) return
           if (task.version !== captured.task.version)
             fail('version_conflict', 'Task changed during input preparation')
+          const { inputIds = [], ...wire } = value
           const input = E.PrepareExecutionInputSchema.parse({
-            ...value,
+            ...wire,
             dispatch_key: run.dispatch_key,
             workspace_id: await workspace(tx, task, run),
             owner: owner(task),
@@ -465,6 +474,9 @@ export function createRunLifecycle(deps: RunDependencies): RunLifecycle {
           })
           if (!(await record(tx, run, 'prepare', input)))
             fail('version_conflict', 'Prepare input changed')
+          if (run.kind === 'coordinator' && inputIds.length &&
+              !(await record(tx, run, 'prepare-inputs', { ids: inputIds })))
+            fail('version_conflict', 'Prepared input set changed')
         })
       }
       state = await snapshot(id)

@@ -56,10 +56,11 @@ export function checkVersion(task: Task, expected: number): void {
   if (task.version !== expected) fail('version_conflict', 'Task version changed')
 }
 
-/** Rechecks Host-authenticated identity on every write, before idempotency lookup.
- * Current release exposes coordinator writes only. No admin cross-owner shortcut.
- */
-export async function agentTask(repos: Repos, tx: Tx, raw: McpSessionContext, ref: RunRef) {
+/** Rechecks the Host-authenticated turn before any replay or business write. */
+export async function agentTask(
+  repos: Repos, tx: Tx, raw: McpSessionContext, ref: RunRef,
+  role: 'coordinator' | 'member' | 'either' = 'coordinator',
+) {
   const parsed = McpSessionContextSchema.safeParse(raw)
   if (!parsed.success) fail('not_found', 'Managed turn not found')
   const context = parsed.data
@@ -76,6 +77,7 @@ export async function agentTask(repos: Repos, tx: Tx, raw: McpSessionContext, re
   if (!task) fail('not_found', 'Managed turn not found')
   const run = await repos.getRun(tx, ref.run_id)
   const binding = await repos.getSession(tx, context.session_id)
+  const item = run?.work_item_id ? await repos.getWorkItem(tx, run.work_item_id) : null
   if (
     !run ||
     !binding ||
@@ -83,11 +85,12 @@ export async function agentTask(repos: Repos, tx: Tx, raw: McpSessionContext, re
     binding.task_id !== task.id ||
     binding.current_run_id !== run.id ||
     binding.workspace_id !== context.workspace_id ||
-    context.workspace_id !== task.coordinator_id ||
-    binding.role !== 'coordinator' ||
-    run.kind !== 'coordinator' ||
-    run.work_item_id !== null ||
-    binding.work_item_id !== null ||
+    (role !== 'either' && binding.role !== role) ||
+    run.kind !== binding.role ||
+    run.work_item_id !== binding.work_item_id ||
+    (binding.role === 'coordinator'
+      ? run.work_item_id !== null || context.workspace_id !== task.coordinator_id
+      : !item || item.task_id !== task.id || item.assignee_id !== context.workspace_id || item.status !== 'running') ||
     run.session_id !== context.session_id ||
     run.execution_id !== context.execution_id ||
     run.dispatch_epoch !== ref.dispatch_epoch
@@ -99,7 +102,7 @@ export async function agentTask(repos: Repos, tx: Tx, raw: McpSessionContext, re
     if (
       page.items.some(
         (other) =>
-          other.work_item_id === null && other.id !== run.id && other.attempt >= run.attempt,
+          other.work_item_id === run.work_item_id && other.id !== run.id && other.attempt >= run.attempt,
       )
     )
       fail('not_found', 'Managed turn superseded')
@@ -114,9 +117,10 @@ export async function agentTask(repos: Repos, tx: Tx, raw: McpSessionContext, re
     fail('invalid_transition', 'Managed turn cannot write')
   const current = task.control_intent === 'none' && task.dispatch_epoch === ref.dispatch_epoch
   const submitted =
+    run.kind === 'coordinator' &&
     task.control_intent === 'submit_review' &&
     task.result_run_id === run.id &&
     task.dispatch_epoch === ref.dispatch_epoch + 1
   if (!current && !submitted) fail('invalid_transition', 'Managed turn control changed')
-  return { task, run, submitted, actor: { id: context.session_id, kind: 'agent' as const } }
+  return { task, run, submitted, item, actor: { id: context.session_id, kind: 'agent' as const } }
 }

@@ -135,8 +135,10 @@ export function createStateMachine(deps: StateDependencies) {
     const resources = currentResources(await repos.resources(tx, task.id))
     if (
       requireSealed &&
-      (!resources.length ||
-        resources.some((r) => r.state !== 'sealed' || r.observed_mode !== 'read_only'))
+      (!resources.some(r => r.workspace_id === task.coordinator_id) ||
+        resources.some(r => r.workspace_id === task.coordinator_id
+          ? r.state !== 'sealed' || r.observed_mode !== 'read_only'
+          : r.state !== 'released'))
     )
       fail('invalid_transition', 'Resources are not sealed')
     return { task: structuredClone(task), submission: run.result, resources }
@@ -150,10 +152,13 @@ export function createStateMachine(deps: StateDependencies) {
       actor,
     })
     const observed = currentResources(outcome.resources)
+    const coordinator = snapshot.resources.filter(r => r.workspace_id === snapshot.task.coordinator_id)
+    const members = snapshot.resources.filter(r => r.workspace_id !== snapshot.task.coordinator_id)
     const valid =
       outcome.state === 'ready' &&
-      observed.length === snapshot.resources.length &&
-      snapshot.resources.every((r) =>
+      observed.length === coordinator.length &&
+      members.every(r => r.state === 'released') &&
+      coordinator.every((r) =>
         observed.some(
           (o) =>
             o.id === r.id &&
@@ -166,7 +171,8 @@ export function createStateMachine(deps: StateDependencies) {
         ),
       )
     const receipt: ReviewReceipt = { verified: true }
-    receipts.set(receipt, structuredClone({ snapshot, verifiedResources: observed, valid }))
+    const verifiedResources = snapshot.resources.map(row => observed.find(value => value.id === row.id) ?? row)
+    receipts.set(receipt, structuredClone({ snapshot, verifiedResources, valid }))
     return receipt
   }
   async function apply(

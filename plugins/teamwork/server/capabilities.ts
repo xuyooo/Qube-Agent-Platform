@@ -5,6 +5,7 @@ import { readSettings } from './protocol.js'
 
 export function createCapabilities(deps: {
   repos: Repos
+  members?: boolean
   /** Actual Host worker registration/health and adapter capabilities, not guesses. */
   runtimeStatus(): Promise<Pick<Capabilities, 'workerReady' | 'runtimes'>>
 }) {
@@ -17,7 +18,7 @@ export function createCapabilities(deps: {
       lifecycle: settings.lifecycle,
       workerReady: runtime.workerReady,
       runtimes: runtime.runtimes,
-      members: false,
+      members: deps.members === true,
     })
   }
 }

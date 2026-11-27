@@ -54,6 +54,8 @@ export function createTeamworkAfs({ pool, transport, selectRuntime }: Options): 
          FROM teamwork_v3_resources r JOIN teamwork_v3_tasks t ON t.id=r.task_id
          JOIN workspaces w ON w.id=r.workspace_id AND w.user_id=t.owner_id
          JOIN workspace_placements p ON p.workspace_id=w.id
+         JOIN workspace_placements coordinator ON coordinator.workspace_id=t.coordinator_id
+          AND coordinator.environment_id=p.environment_id
          JOIN environments e ON e.id=p.environment_id
         WHERE r.id=$1 AND r.task_id=$2 AND t.owner_id=$3 AND r.workspace_id=$4
           AND ($5::text IS NULL OR r.external_id=$5)`,
@@ -98,6 +100,8 @@ export function createTeamworkAfs({ pool, transport, selectRuntime }: Options): 
               '{"kind":"system","id":"teamwork"}'::jsonb, 'accepted', $8, now(), now()
          FROM teamwork_v3_resources r JOIN teamwork_v3_tasks t ON t.id=r.task_id
          JOIN workspace_placements p ON p.workspace_id=r.workspace_id AND p.environment_id=$9
+         JOIN workspace_placements coordinator ON coordinator.workspace_id=t.coordinator_id
+          AND coordinator.environment_id=p.environment_id
          JOIN teamwork_v3_commands sent ON sent.scope_key='teamwork:resource:' || r.id
           AND sent.request_id='sent:' || r.op_id AND sent.status='accepted'
         WHERE r.id=$1 AND r.task_id=$2 AND t.owner_id=$3 AND r.workspace_id=$4

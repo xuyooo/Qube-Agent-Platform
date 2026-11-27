@@ -166,8 +166,42 @@ export async function createTeamworkAssembly(options: TeamworkAssemblyOptions) {
       return actor.kind === 'admin' && rowCount === 1
     },
     readProtocolMajor: request => request.headers.get(protocolHeader) === '1' ? 1 : null,
-    async resolveTarget(task) {
-      const id = task.coordinator_id
+    async listAssignees(tx, task) {
+      const { rows } = await tx.query<{ id: string; name: string }>(
+        `SELECT w.id,w.name FROM workspaces w
+           JOIN workspace_placements p ON p.workspace_id=w.id
+           JOIN workspace_placements coordinator ON coordinator.workspace_id=$2
+          WHERE w.user_id=$1 AND p.environment_id=coordinator.environment_id
+            AND p.spec->>'runtimeMode'='static' AND p.desired_phase='running' AND w.status='running'
+          ORDER BY w.name,w.id`,
+        [task.owner_id, task.coordinator_id],
+      )
+      return rows
+    },
+    async authorizeAssignees(tx, task, workspaceIds) {
+      const { rows } = await tx.query<{ id: string }>(
+        `SELECT w.id FROM workspaces w
+           JOIN workspace_placements p ON p.workspace_id=w.id
+           JOIN workspace_placements coordinator ON coordinator.workspace_id=$2
+          WHERE w.id=ANY($3::text[]) AND w.user_id=$1 AND p.environment_id=coordinator.environment_id
+            AND p.spec->>'runtimeMode'='static' AND p.desired_phase='running' AND w.status='running'`,
+        [task.owner_id, task.coordinator_id, workspaceIds],
+      )
+      return rows.length === new Set(workspaceIds).size
+    },
+    async resolveTarget(task, run) {
+      let id = task.coordinator_id
+      if (run.work_item_id) {
+        const { rows } = await pool.query<{ assignee_id: string }>(
+          `SELECT i.assignee_id FROM teamwork_v3_work_items i
+             JOIN workspace_placements p ON p.workspace_id=i.assignee_id
+             JOIN workspace_placements c ON c.workspace_id=$3 AND c.environment_id=p.environment_id
+            WHERE i.id=$1 AND i.task_id=$2 AND p.spec->>'runtimeMode'='static'`,
+          [run.work_item_id, task.id, task.coordinator_id],
+        )
+        if (!rows[0]) return runtimeUnavailable()
+        id = rows[0].assignee_id
+      }
       const { rowCount } = await pool.query(
         "SELECT 1 FROM workspaces WHERE id = $1 AND user_id = $2 AND status = 'running'",
         [id, task.owner_id],
@@ -187,8 +221,8 @@ export async function createTeamworkAssembly(options: TeamworkAssemblyOptions) {
           managed_execution: supportsExecution,
           targeted_interrupt: capabilities.targeted_interrupt,
           fence: capabilities.atomic_fence,
-          // A0/A1 will supply authenticated AFS evidence; process reachability does not prove it.
-          mount_probe: false,
+          mount_probe: (await createManagedRuntimeTransport(placement)
+            .probeTeamworkMount('tw-' + '0'.repeat(32), 2_000).catch(() => null))?.outcome === 'observed',
         }
       }))
       const runtimes = new Map<C.Capabilities['runtimes'][number]['runtime'], C.Capabilities['runtimes'][number]>()

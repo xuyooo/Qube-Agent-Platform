@@ -7,6 +7,7 @@ import type { Clock, LifecycleGuard, QueuePort, Reconciler, Repos, ResourceManag
 import { allPages } from '../state-machine.js'
 import { currentResources, decide, latestCoordinator, summarize, terminalRun, type Snapshot } from './decision.js'
 import { wakeTask } from './wake.js'
+import type { WorkspaceResources } from '../resources/member.js'
 
 export interface ReconcileDependencies {
   repos: Repos
@@ -15,6 +16,8 @@ export interface ReconcileDependencies {
   lifecycle: LifecycleGuard
   runs: RunLifecycle
   resources: ResourceManager
+  resourcesFor?: WorkspaceResources
+  advanceMembers?(taskId: string): Promise<boolean>
   /** Captured from the durable queue/Host, never raw HTTP JSON. */
   ownerId: string
 }
@@ -92,16 +95,36 @@ export function createReconciler(deps: ReconcileDependencies): Reconciler {
       })
     })
   }
+  const coordinatorResources = (state: Snapshot) =>
+    state.resources.filter(resource => resource.workspace_id === state.task.coordinator_id)
+
+  async function releaseMounts(state: Snapshot, mounts: C.Resource[]) {
+    const released: C.Resource[] = []
+    for (const row of mounts) {
+      const manager = row.workspace_id === state.task.coordinator_id ? resources
+        : row.workspace_id && deps.resourcesFor ? deps.resourcesFor(row.workspace_id) : null
+      if (!manager) return null
+      const result = await manager.release(state.task.id)
+      if (result.state !== 'ready' || !result.resources.some(value => value.id === row.id && value.state === 'released'))
+        return null
+      released.push(...result.resources)
+    }
+    return released
+  }
+
+  function sameResources(left: C.Resource[], right: C.Resource[]) {
+    return left.length === right.length && left.every(row => right.some(other => isDeepStrictEqual(row, other)))
+  }
+
   async function release(state: Snapshot, token: string) {
-    // No-resource backlog cancellation needs no external I/O or artificial resource.
-    const result = state.resources.length ? await resources.release(state.task.id) : null
+    const result = await releaseMounts(state, state.resources)
+    if (!result) return
     await repos.withTx(async tx => {
       const task = await locked(tx, state.task.id)
       if (!(await owns(tx, task, token)) || task.version !== state.task.version ||
           !['pause', 'cancel'].includes(task.control_intent) || (await repos.activeRuns(tx, task.id)).length) return
       const current = currentResources(await repos.resources(tx, task.id))
-      if ((result && (result.state !== 'ready' || !isDeepStrictEqual(current, currentResources(result.resources)))) ||
-          current.some(r => r.state !== 'released')) return
+      if (!sameResources(current, currentResources(result)) || current.some(r => r.state !== 'released')) return
       await save(tx, task, task.control_intent === 'cancel'
         ? { status: 'cancelled', control_intent: 'none', blocked_reason: null, next_run_at: null, ended_at: now(), resources: summarize(current) }
         : { status: 'blocked', blocked_reason: { code: 'paused', message: 'Task paused', run_id: null, resource_id: null }, next_run_at: null, resources: summarize(current) })
@@ -109,6 +132,9 @@ export function createReconciler(deps: ReconcileDependencies): Reconciler {
   }
   async function review(state: Snapshot, run: C.Run, token: string) {
     if (!run.result) return
+    const memberRows = state.resources.filter(row => row.workspace_id !== state.task.coordinator_id)
+    const released = await releaseMounts(state, memberRows)
+    if (!released) return
     const result = await resources.seal({ task_id: state.task.id, submission: run.result, actor: { kind: 'owner', id: deps.ownerId } })
     if (result.state !== 'ready') {
       if (result.state === 'blocked') await block(state.task.id, token, state.task, 'review_failed', 'Submission sealing or fresh verification is not ready')
@@ -120,8 +146,9 @@ export function createReconciler(deps: ReconcileDependencies): Reconciler {
       const current = await snapshot(tx, task)
       const decision = decide(current, clock.now().getTime())
       if (decision.action !== 'review' || !isDeepStrictEqual(decision.run, run) ||
-          !isDeepStrictEqual(current.resources, currentResources(result.resources)) ||
-          !current.resources.length || current.resources.some(r => r.state !== 'sealed' || r.observed_mode !== 'read_only')) return
+          !sameResources(current.resources, currentResources([...result.resources, ...released])) ||
+          !coordinatorResources(current).length ||
+          coordinatorResources(current).some(r => r.state !== 'sealed' || r.observed_mode !== 'read_only')) return
       const items = await allPages(q => repos.workItems(tx, task.id, q))
       if (items.some(i => i.required && i.status !== 'done')) return
       await save(tx, task, { status: 'in_review', control_intent: 'none', blocked_reason: null, next_run_at: null, resources: summarize(current.resources) })
@@ -135,7 +162,7 @@ export function createReconciler(deps: ReconcileDependencies): Reconciler {
         settings.lifecycle !== 'disabled' && (await deps.lifecycle.canContinue(tx, task)).allowed
     })
     if (!allowed) return
-    const restore = state.resources.some(r => r.state === 'sealed' || r.state === 'released')
+    const restore = coordinatorResources(state).some(r => r.state === 'sealed' || r.state === 'released')
     const result = await (restore ? resources.restore(state.task.id) : resources.prepare(state.task.id))
     if (result.state !== 'ready') {
       // Preserve execution failure/retry evidence while resources recover.
@@ -150,11 +177,10 @@ export function createReconciler(deps: ReconcileDependencies): Reconciler {
       const current = await snapshot(tx, task)
       const decision = decide(current, clock.now().getTime())
       if (decision.action !== 'prepare' || decision.retry !== retry ||
-          !isDeepStrictEqual(current.resources, currentResources(result.resources)) ||
-          current.resources.length !== 1 || current.resources[0].type !== 'mount' ||
-          current.resources[0].workspace_id !== task.coordinator_id ||
-          !current.resources[0].external_id || current.resources[0].state !== 'ready' ||
-          current.resources[0].observed_mode !== 'read_write' || current.resources[0].error ||
+          !sameResources(coordinatorResources(current), currentResources(result.resources)) ||
+          coordinatorResources(current).length !== 1 || coordinatorResources(current).some(row =>
+            row.type !== 'mount' || !row.external_id || row.state !== 'ready' ||
+            row.observed_mode !== 'read_write' || !!row.error) ||
           !(await deps.lifecycle.canContinue(tx, task)).allowed) return
       const previous = latestCoordinator(current.runs)
       // T2 requires the preceding terminal outcome to be applied before a new claim.
@@ -173,7 +199,7 @@ export function createReconciler(deps: ReconcileDependencies): Reconciler {
     })
   }
   async function step(id: string, token: string) {
-    const state = await repos.withTx(async tx => {
+    let state = await repos.withTx(async tx => {
       let task = await locked(tx, id)
       if (!(await owns(tx, task, token))) return null
       const history = await allPages(q => repos.runs(tx, id, q))
@@ -182,6 +208,13 @@ export function createReconciler(deps: ReconcileDependencies): Reconciler {
       return snapshot(tx, task)
     })
     if (!state) return
+    if (state.task.control_intent === 'none' && await deps.advanceMembers?.(id)) {
+      state = await repos.withTx(async tx => {
+        const task = await locked(tx, id)
+        return await owns(tx, task, token) ? snapshot(tx, task) : null
+      })
+      if (!state || (state.task.control_intent === 'none' && state.runs.every(terminalRun))) return
+    }
     const decision = decide(state, clock.now().getTime())
     switch (decision.action) {
       case 'runs':

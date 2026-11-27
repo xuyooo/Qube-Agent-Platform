@@ -2,6 +2,7 @@ import { useEffect, useState, type ReactNode } from 'react'
 import type { HostSessionViewProps } from '../../../../internal/types/plugin-extensions.js'
 import type { HostSessionView, Page, PageQuery, TaskCommand, TaskDetail, TeamworkClient } from '../../contracts/index.js'
 import { useCapabilities } from '../capabilities.js'
+import { requestMemberRework, WorkItemDetail } from './work-items/WorkItemDetail.js'
 
 const tabs = { overview: '概览', workItems: '工作项', runs: '执行记录', sessions: '会话', artifacts: '交付物', activity: '活动' } as const
 type Tab = keyof typeof tabs
@@ -78,10 +79,25 @@ export function TeamworkDetail({ taskId, client, SessionView, readSession, close
 
   function rows(tab: PagedTab, query: PageQuery): Promise<Page<Row>> {
     const loaders: Record<PagedTab, () => Promise<Page<Row>>> = {
-      workItems: async () => pageRows(await client.workItems(taskId, query), item => ({ id: item.id, content: <>
-        <strong>{item.title}</strong><span>{item.status} · {item.assignee_id}</span>
-        {item.blocked_reason && <span>{item.blocked_reason.message}</span>}
-      </> })),
+      workItems: async () => {
+        const result = await client.workItems(taskId, query)
+        return pageRows(result, item => ({
+          id: item.id,
+          content: <WorkItemDetail
+            key={item.id + ':' + item.version}
+            item={item}
+            items={result.items}
+            canRequestRework={!!detail && ['in_progress', 'blocked'].includes(detail.task.status) &&
+              detail.task.control_intent === 'none'}
+            showRun={run => navigate({ tab: 'runs', run, session: null })}
+            requestRework={async reason => {
+              if (!detail) throw new Error('Missing task version')
+              await requestMemberRework(client, taskId, detail.task.version, item, reason)
+              refresh()
+            }}
+          />,
+        }))
+      },
       runs: async () => pageRows(await client.runs(taskId, query), item => ({ id: item.id, content: <>
         <button onClick={() => navigate({ tab: 'runs', run: item.id, session: null })}>
           {item.kind === 'coordinator' ? '协调员' : '成员'} · 第 {item.attempt} 次
@@ -169,6 +185,14 @@ export function TeamworkDetail({ taskId, client, SessionView, readSession, close
       {detail.current_submission && <article className="tw-card">
         <h2>当前提交</h2><p>{detail.current_submission.summary}</p>
         {detail.current_submission.criteria_evidence.map((item, index) => <p key={index}>{item.criterion} · {item.evidence}</p>)}
+        {detail.allowed_commands.includes('accept') && detail.task.result_run_id &&
+          <button disabled={busy} onClick={() => {
+            const run = detail.task.result_run_id
+            const digest = detail.current_submission?.digest
+            if (run && digest) void submitCommand(envelope => ({
+              ...envelope, command: 'accept', result_run_id: run, submission_digest: digest,
+            }))
+          }}>验收通过</button>}
         {detail.allowed_commands.includes('rework') && <form onSubmit={event => {
           event.preventDefault()
           const reason = String(new FormData(event.currentTarget).get('reason') ?? '').trim()
