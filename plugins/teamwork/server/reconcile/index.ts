@@ -54,6 +54,9 @@ export function createReconciler(deps: ReconcileDependencies): Reconciler {
       task,
       runs: await allPages(q => repos.runs(tx, task.id, q)),
       resources: currentResources(await repos.resources(tx, task.id)),
+      hasPendingInputs: task.control_intent === 'none' &&
+        (task.status === 'in_progress' || task.blocked_reason?.code === 'review_failed') &&
+        (await repos.pendingInputs(tx, task.id)).length > 0,
     }
   }
   async function owns(tx: C.Tx, task: C.Task, token: string) {

@@ -10,6 +10,7 @@ export interface Snapshot {
   task: Task
   runs: Run[]
   resources: Resource[]
+  hasPendingInputs: boolean
 }
 export type Decision =
   | { action: 'idle' }
@@ -20,7 +21,7 @@ export type Decision =
   | { action: 'block'; code: 'review_failed'; message: string }
 
 /** Decisions use persisted facts only. No clock reads, I/O or execution projection. */
-export function decide({ task, runs }: Snapshot, now: number): Decision {
+export function decide({ task, runs, hasPendingInputs }: Snapshot, now: number): Decision {
   const active = runs.filter(r => !terminalRun(r))
   if (active.length) return { action: 'runs', runs: active }
   if (task.status === 'done' || task.status === 'cancelled') return { action: 'idle' }
@@ -42,8 +43,14 @@ export function decide({ task, runs }: Snapshot, now: number): Decision {
   if (task.status === 'ready' ||
       (task.status === 'blocked' && ['waiting_resource', 'resource_uncertain', 'resource_failed'].includes(task.blocked_reason?.code ?? '')))
     return { action: 'prepare', retry: false }
-  if (task.status === 'in_progress' && latest?.status === 'succeeded')
-    return { action: 'block', code: 'review_failed', message: 'Execution ended; an explicit submission is required' }
+  const awaitingSubmission = task.status === 'in_progress' ||
+    (task.status === 'blocked' && task.blocked_reason?.code === 'review_failed')
+  if (awaitingSubmission && !task.result_run_id && latest?.status === 'succeeded' &&
+      latest.outcome_applied_at && latest.dispatch_epoch === task.dispatch_epoch) {
+    if (hasPendingInputs) return { action: 'prepare', retry: false }
+    if (task.status === 'in_progress')
+      return { action: 'block', code: 'review_failed', message: 'Execution ended; an explicit submission is required' }
+  }
   return { action: 'idle' }
 }
 

@@ -44,6 +44,6 @@
 | [X](reports/X-coding-handoff.md)、Q3 / G4 | 用候选镜像核对专用挂载传播、可信 Runtime Bearer、Preview 写入退役、151 归档及回滚。覆盖静态工作区重建及 BYOI 镜像、Secret 配置。 |
 | [M1](reports/M1-coding-handoff.md) / G5 | 自环、跨任务、并发 plan、冻结和投递重放；拒绝旧 Run 与旧摘要。 |
 | [M2](reports/M2-coding-handoff.md) / G5 | 并行上限、同工作区排队、未知执行占位、依赖失败、返工后推进和汇总去重。 |
-| [M3](reports/M3-coding-handoff.md)、[I2](reports/I2-coding-handoff.md) / G5 | 验证工作项详情、原生问答和返工反馈；覆盖协调员、成员和 owner 各自权限。对最终提交退回返工，核对原 Run 仍可查、当前提交清除、重放不重复写入、恢复挂载后新协调员带上原 Run 和返工原因。断开浏览器，验证成员继续执行和协调员合并唤醒。正式验收前确认所有成员资源已释放、协调员交付物通过 fresh 校验及 owner 最终接受。 |
+| [M3](reports/M3-coding-handoff.md)、[I2](reports/I2-coding-handoff.md) / G5 | 验证工作项详情、原生问答和返工反馈；覆盖协调员、成员和 owner 各自权限。对最终提交退回返工，核对原 Run 仍可查、当前提交清除、重放不重复写入、恢复挂载后新协调员带上原 Run 和返工原因。断开浏览器，验证成员继续执行和协调员合并唤醒。对未冻结成员计划的任务，在协调员结束前后分别追加输入，确认后台只领取一轮，成功后只消费已绑定的输入，暂停或待验收时不新增执行。正式验收前确认所有成员资源已释放、协调员交付物通过 fresh 校验及 owner 最终接受。 |
 
 真实 PostgreSQL、Runtime、AFS、预发及发布门禁均无本候选的通过结论。
