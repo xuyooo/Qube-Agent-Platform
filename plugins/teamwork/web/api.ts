@@ -6,13 +6,19 @@ export class TeamworkApiError extends Error {
 const base = '/api/teamwork'
 const part = encodeURIComponent
 
-export async function teamworkRequest<T>(path: string, schema: { parse(value: unknown): T }, body?: unknown): Promise<T> {
+export async function teamworkRequest<T>(
+  path: string,
+  schema: { parse(value: unknown): T },
+  body?: unknown,
+  signal?: AbortSignal,
+): Promise<T> {
   const headers = new Headers({ 'X-Teamwork-Protocol': '1' })
   if (body !== undefined) headers.set('Content-Type', 'application/json')
   const response = await fetch(base + path, {
     method: body === undefined ? 'GET' : 'POST',
     credentials: 'same-origin',
     headers,
+    signal,
     body: body === undefined ? undefined : JSON.stringify(body),
   })
   const json: unknown = await response.json().catch(() => null)

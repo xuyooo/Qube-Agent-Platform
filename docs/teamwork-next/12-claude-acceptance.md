@@ -37,13 +37,13 @@
 | [I1b](reports/I1b-coding-handoff.md) · `dbb5cbc` / G2-E | 核对固定 Runtime 实例、实际凭据与受信任的实例解析。验证启动恢复、定时补扫、停机，跨 owner 与错误 Session/Workspace 拒绝，原生问题读写与持久消息。并发提交同一 owner 的不同任务事件，跨连接断开和恢复时确认事件顺序与完整性。 |
 | [U1](reports/U1-coding-handoff.md) / Host | 真 PostgreSQL 并发 start/enable 与 Host disable/uninstall，检查同一 Settings 锁、零旁路写入、失败回滚和卸载后禁止领域启用。验证 Fleet 无 MCP 发现、延迟加载、只读会话隔离、单次问题回答和只传问题 ID 与答案。 |
 | [U2](reports/U2-coding-handoff.md) · `22335b8` / Q2、G3 | 验证七列、创建、过滤、分页、拖放和菜单操作。跨客户端竞争同一版本时，确认失败操作回滚且刷新至服务端状态。 |
-| [U3](reports/U3-coding-handoff.md) · `c20034d` / Q2、G3 | 验证六个详情页签、Task/Session 深链、Session 只读和问题 ID 加答案的回传。快速切换任务或会话时拒收旧响应。断开后续传事件，刷新及关闭页面后验证后台推进。 |
+| [U3](reports/U3-coding-handoff.md) · `c20034d` / Q2、G3 | 验证六个详情页签、Task/Session 深链、Session 只读和问题 ID 加答案的回传。延迟会话响应超过轮询间隔，确认同一会话串行加载。验证切换任务或会话时取消旧请求，超时后可以恢复。断开后续传事件，刷新及关闭页面后验证后台推进。 |
 | [I1c](reports/I1c-coding-handoff.md) · `7496ba4` / Q2、G3 | 构建并从 Fleet 延迟加载插件 bundle。核对入口、样式隔离、宿主 React/SessionView、认证请求及直接打开深链。 |
 | [A0](reports/A0-coding-handoff.md) / G4 | 在固定 AFS 镜像上，覆盖操作丢 ACK、Controller 重启、同 Pod 侧车轮换、未知旧 Pod、永久围栏、旧句柄及别名。恢复可写后重新读取旧快照，核对字节稳定。验证普通共享卷与托管卷的权限隔离及独立故障行为。 |
 | [A1](reports/A1-coding-handoff.md) / G4 | 分别验证内置和自带环境的身份、证书、存储替换及跨环境拒绝。核对证据完整绑定、新鲜字节和 SHA-256、多段和空文件。四种 Runtime 都测独立 `/mnt/teamwork` 的只读、可写、缺席和拒绝路径，回归 `/mnt/afs`。 |
 | [X](reports/X-coding-handoff.md)、Q3 / G4 | 用候选镜像核对专用挂载传播、可信 Runtime Bearer、Preview 写入退役、151 归档及回滚。覆盖静态工作区重建及 BYOI 镜像、Secret 配置。 |
 | [M1](reports/M1-coding-handoff.md) / G5 | 自环、跨任务、并发 plan、冻结和投递重放；拒绝旧 Run 与旧摘要。 |
 | [M2](reports/M2-coding-handoff.md) / G5 | 并行上限、同工作区排队、未知执行占位、依赖失败、返工后推进和汇总去重。 |
-| [M3](reports/M3-coding-handoff.md)、[I2](reports/I2-coding-handoff.md) / G5 | 验证工作项详情、原生问答和返工反馈；覆盖协调员、成员和 owner 各自权限。断开浏览器，验证成员继续执行和协调员合并唤醒。正式验收前确认所有成员资源已释放、协调员交付物通过 fresh 校验及 owner 最终接受。 |
+| [M3](reports/M3-coding-handoff.md)、[I2](reports/I2-coding-handoff.md) / G5 | 验证工作项详情、原生问答和返工反馈；覆盖协调员、成员和 owner 各自权限。对最终提交退回返工，核对原 Run 仍可查、当前提交清除、重放不重复写入、恢复挂载后新协调员带上原 Run 和返工原因。断开浏览器，验证成员继续执行和协调员合并唤醒。正式验收前确认所有成员资源已释放、协调员交付物通过 fresh 校验及 owner 最终接受。 |
 
-本次只整理验收范围。真实 PostgreSQL、Runtime、AFS、预发及发布门禁均无本候选的通过结论。
+真实 PostgreSQL、Runtime、AFS、预发及发布门禁均无本候选的通过结论。

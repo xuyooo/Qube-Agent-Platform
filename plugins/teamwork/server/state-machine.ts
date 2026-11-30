@@ -369,12 +369,25 @@ export function createStateMachine(deps: StateDependencies) {
         task.blocked_reason = null
         break
       }
-      case 'rework':
+      case 'rework': {
+        const previousRunId = task.result_run_id
+        if (!previousRunId) fail('invalid_transition', 'No submission to return for rework')
+        await repos.insertInput(tx, {
+          id: randomUUID(),
+          task_id: task.id,
+          actor_id: actor.id,
+          request_id: command.request_id,
+          text: `Final review returned for rework (run ${previousRunId}): ${command.reason}`,
+          created_at: now,
+          consumed_by_run_id: null,
+        })
         task.dispatch_epoch++
         task.control_intent = 'none'
+        task.result_run_id = null
         task.next_run_at = null
         blocked('waiting_resource', 'Rework requires confirmed resource restoration')
         break
+      }
       case 'resolve_execution': {
         const run = await repos.getRun(tx, command.run_id)
         if (!run || run.task_id !== task.id || run.status !== 'unknown' || run.pending_resolution)

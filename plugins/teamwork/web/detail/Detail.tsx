@@ -8,7 +8,7 @@ const tabs = { overview: '概览', workItems: '工作项', runs: '执行记录',
 type Tab = keyof typeof tabs
 type PagedTab = Exclude<Tab, 'overview'>
 type Row = { id: string; content: ReactNode }
-export type ReadSession = (taskId: string, sessionId: string) => Promise<{
+export type ReadSession = (taskId: string, sessionId: string, signal: AbortSignal) => Promise<{
   messages: HostSessionViewProps['messages']
   question: HostSessionViewProps['question']
   run_id: string | null
@@ -143,14 +143,30 @@ export function TeamworkDetail({ taskId, client, SessionView, readSession, close
   }, [nav, taskId, client, revision, detail?.task.version])
 
   useEffect(() => {
-    if (nav.tab !== 'sessions' || !nav.session) return
-    let current = true
-    const load = () => readSession(taskId, nav.session!).then(value => {
-      if (current) setSession(value)
-    }, () => { if (current) setFault('无法加载会话') })
+    const sessionId = nav.session
+    if (nav.tab !== 'sessions' || !sessionId) return
+    const controller = new AbortController()
+    const sessionError = '无法加载会话'
+    let timer: ReturnType<typeof setTimeout> | undefined
+    async function load() {
+      try {
+        const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(15_000)])
+        const value = await readSession(taskId, sessionId, signal)
+        if (controller.signal.aborted) return
+        setSession(value)
+        setFault(previous => previous === sessionError ? null : previous)
+      } catch {
+        if (!controller.signal.aborted) setFault(sessionError)
+      } finally {
+        if (!controller.signal.aborted) timer = setTimeout(load, 3_000)
+      }
+    }
     void load()
-    const timer = setInterval(load, 3_000)
-    return () => { current = false; clearInterval(timer); setSession(null) }
+    return () => {
+      controller.abort()
+      clearTimeout(timer)
+      setSession(null)
+    }
   }, [nav.tab, nav.session, taskId, readSession])
 
   async function submitCommand(make: (envelope: { request_id: string; expected_version: number }) => TaskCommand) {

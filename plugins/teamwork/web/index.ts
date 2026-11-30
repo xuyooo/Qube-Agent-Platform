@@ -32,10 +32,12 @@ const sessionSchema = z.object({
   question: NativeQuestionSchema.nullable(),
 })
 
-const readSession: ReadSession = async (task, session) => {
+const readSession: ReadSession = async (task, session, signal) => {
   const view = await teamworkRequest(
     `/${encodeURIComponent(task)}/sessions/${encodeURIComponent(session)}/view`,
     sessionSchema,
+    undefined,
+    signal,
   )
   if (view.session_id !== session) throw new Error('Unexpected session')
   return view
