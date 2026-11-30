@@ -1,6 +1,6 @@
 # Authentication
 
-All requests must include a **QAP Service Token** via the `Authorization` header:
+For **bearerAuth** operations, including the Workspace Sandbox API, send a **QAP Service Token** via the `Authorization` header:
 
 ```
 Authorization: Bearer <token>
@@ -16,7 +16,10 @@ Authorization: Bearer <token>
 
 ## <%= scheme.name %>
 
-**Type:** <%= scheme.type %>
+**Type:** <%= scheme.type %><%= scheme.scheme ? " " + scheme.scheme : "" %>
+<% if (scheme.name === "appClientAuth" && scheme.scheme === "basic") { %>
+Send `Authorization: Basic <base64(client_id:client_secret)>` for Apps API operations.
+<% } -%>
 <% if (scheme.description) { %>
 <%= scheme.description %>
 <% } -%>

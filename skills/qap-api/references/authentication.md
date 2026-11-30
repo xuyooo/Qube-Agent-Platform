@@ -1,6 +1,6 @@
 # Authentication
 
-All requests must include a **QAP Service Token** via the `Authorization` header:
+For **bearerAuth** operations, including the Workspace Sandbox API, send a **QAP Service Token** via the `Authorization` header:
 
 ```
 Authorization: Bearer <token>
@@ -14,6 +14,8 @@ Authorization: Bearer <token>
 
 ## appClientAuth
 
-**Type:** http
+**Type:** http basic
+
+Send `Authorization: Basic <base64(client_id:client_secret)>` for Apps API operations.
 
 Application client id and secret, registered under /api/applications
