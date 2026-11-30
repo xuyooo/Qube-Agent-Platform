@@ -16,9 +16,9 @@ This API documentation is split into multiple files for on-demand loading.
 **Directory structure:**
 ```
 references/
-├── resources/      # 17 resource index files
-├── operations/     # 205 operation detail files
-└── schemas/        # 8 schema groups, 13 schema files
+├── resources/      # 18 resource index files
+├── operations/     # 220 operation detail files
+└── schemas/        # 9 schema groups, 21 schema files
 ```
 
 **Navigation flow:**
@@ -33,11 +33,11 @@ references/
 
 ## Authentication
 
-Supported methods: **bearerAuth**. See `references/authentication.md` for details.
+Supported methods: **bearerAuth**, **appClientAuth**. See `references/authentication.md` for details.
 
 ## Conventions
 
-- Every operation path is relative to the Base URL above; send `Authorization: Bearer <token>` on every request.
+- Every operation path is relative to the Base URL above. Use the authentication scheme listed for that operation.
 - **URL-encode path-bearing query params** (e.g. `path`): encode the whole value — slashes inside it are literal, not separators. A raw CJK or slashed value will 400 or mis-route.
 
 ## Common Intents → Operation
@@ -46,8 +46,10 @@ Non-obvious capability routing (when the operation isn't where you'd first look)
 
 | I want to… | Use |
 |------------|-----|
-| Have the workspace agent do something — run a task, edit files, run commands, answer about its work | Send a natural-language prompt to the in-workspace agent: `POST /api/workspaces/{id}/chat` (see operations/post-api-workspaces-id-chat.md). The agent has a full toolset (bash, file edit, etc.); this is the primary way to get work done in a workspace. There is no direct exec / command endpoint for service tokens by design — route the request through chat. |
+| Have the workspace agent do something — run a task, edit files, run commands, answer about its work | Send a natural-language prompt to the in-workspace agent: `POST /api/workspaces/{id}/chat` (see operations/post-api-workspaces-id-chat.md). The agent has a full toolset (bash, file edit, etc.); this is the primary way to get work done in a workspace. Use chat to run work in the workspace agent's own environment. |
 | Read / write / list files in a workspace | Workspace filesystem → `agent-files` resource. The shared `/mnt/afs` volume → `agent-afs-files` resource (two distinct mounts). |
+| Execute commands or manage files in a workspace sandbox | See the Sandbox operations in `references/resources/workspaces.md`. Commands, logs, files, directories, preview endpoints, and renewal use `/api/workspaces/{id}/sandboxes`. |
+| Manage application-scoped users, agents, prompts, skills, or specs | See `references/resources/apps.md` for `/apps/v1` operations and their application-client credentials. |
 | Create / configure / start a workspace | `workspaces` resource — `POST /api/workspaces`, then `PUT /api/workspaces/{id}/config`. |
 | Bulk-manage prompts / templates / skills | `prompts`, `templates`, `skills` resources. |
 | Issue or rotate a token / credential | `credentials` resource and the service-token operations. |
@@ -129,6 +131,7 @@ The poll loop treats any non-`agent` `chat_status` as the turn handing back (idl
 
 - **workspaces** → `references/resources/workspaces.md` (62 ops)
 - **skills** → `references/resources/skills.md` (36 ops)
+- **apps** → `references/resources/apps.md` (15 ops)
 - **teams** → `references/resources/teams.md` (12 ops)
 - **agent-files** → `references/resources/agent-files.md` (11 ops)
 - **templates** → `references/resources/templates.md` (11 ops)
