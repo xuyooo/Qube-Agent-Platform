@@ -3,7 +3,9 @@ import { fail } from '../authz.js'
 import { insert, one, page, update } from './sql.js'
 
 /** The caller holds the task lock while reading and writing this graph. */
-export function validateWorkItemGraph(items: ReadonlyMap<string, Pick<C.WorkItem, 'dependency_ids'>>): void {
+export function validateWorkItemGraph(
+  items: ReadonlyMap<string, Pick<C.WorkItem, 'dependency_ids'>>,
+): void {
   const remaining = new Map<string, number>()
   const consumers = new Map<string, string[]>()
   for (const [id, item] of items) {

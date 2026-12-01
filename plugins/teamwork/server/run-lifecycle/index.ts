@@ -26,7 +26,9 @@ export interface RunDependencies {
     task: C.Task,
     run: C.Run,
   ): Promise<
-    Pick<E.PrepareExecutionInput, 'expected_runtime_instance_id' | 'prompt' | 'session_id'> & { inputIds?: string[] }
+    Pick<E.PrepareExecutionInput, 'expected_runtime_instance_id' | 'prompt' | 'session_id'> & {
+      inputIds?: string[]
+    }
   >
 }
 
@@ -342,9 +344,10 @@ export function createRunLifecycle(deps: RunDependencies): RunLifecycle {
     if (run.kind === 'coordinator' && run.status === 'succeeded' && current) {
       const inputs = await repos.getCommand(tx, scope(run.id), 'prepare-inputs')
       const raw = inputs?.response
-      const ids = raw && typeof raw === 'object' && !Array.isArray(raw) && Array.isArray(raw.ids)
-        ? raw.ids.filter((id): id is string => typeof id === 'string')
-        : []
+      const ids =
+        raw && typeof raw === 'object' && !Array.isArray(raw) && Array.isArray(raw.ids)
+          ? raw.ids.filter((id): id is string => typeof id === 'string')
+          : []
       if (ids?.length) await repos.consumeInputs(tx, task.id, ids, run.id)
     }
     // Task control/resource convergence belongs to T5/T3; never turn execution success into done.
@@ -405,7 +408,8 @@ export function createRunLifecycle(deps: RunDependencies): RunLifecycle {
       !['ready', 'in_progress'].includes(task.status) ||
       task.blocked_reason ||
       !(await latest(tx, run))
-    ) reason = 'ineligible'
+    )
+      reason = 'ineligible'
     else if (!(await deps.lifecycle.canContinue(tx, task)).allowed) reason = 'continuation_denied'
     if (!reason) return { task, run, input }
     const evidence = {
@@ -474,8 +478,11 @@ export function createRunLifecycle(deps: RunDependencies): RunLifecycle {
           })
           if (!(await record(tx, run, 'prepare', input)))
             fail('version_conflict', 'Prepare input changed')
-          if (run.kind === 'coordinator' && inputIds.length &&
-              !(await record(tx, run, 'prepare-inputs', { ids: inputIds })))
+          if (
+            run.kind === 'coordinator' &&
+            inputIds.length &&
+            !(await record(tx, run, 'prepare-inputs', { ids: inputIds }))
+          )
             fail('version_conflict', 'Prepared input set changed')
         })
       }

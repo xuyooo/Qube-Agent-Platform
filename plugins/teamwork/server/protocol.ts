@@ -1,6 +1,6 @@
 import { ZodError } from 'zod'
 import { PluginSettingsSchema, type Tx } from '../contracts/index.js'
-import { authorize, fail, type Principal } from './authz.js'
+import { type Principal, authorize, fail } from './authz.js'
 import type { Repos } from './ports.js'
 
 export const PROTOCOL_MAJOR = 1
@@ -13,7 +13,7 @@ export async function readSettings(repos: Repos, tx: Tx, lock: boolean) {
     return PluginSettingsSchema.parse(settings)
   } catch (error) {
     // D1 validates its persisted row before returning it to the caller.
-    if (error instanceof ZodError && error.issues.some(i => i.path[0] === 'protocol_major'))
+    if (error instanceof ZodError && error.issues.some((i) => i.path[0] === 'protocol_major'))
       fail('protocol_mismatch', 'Unsupported Teamwork protocol')
     throw error
   }
@@ -29,6 +29,6 @@ export function createProtocolChecker(deps: {
     authorize(principal)
     if (deps.readProtocolMajor(request) !== PROTOCOL_MAJOR)
       fail('protocol_mismatch', 'Teamwork protocol major 1 is required')
-    await deps.repos.withTx(tx => readSettings(deps.repos, tx, false))
+    await deps.repos.withTx((tx) => readSettings(deps.repos, tx, false))
   }
 }

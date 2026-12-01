@@ -10,13 +10,15 @@ export interface LifecycleDependencies {
   isAdministrator(actor: C.Actor): Promise<boolean>
 }
 
-const denied = (reason: Exclude<C.GuardOutcome, { allowed: true }>['reason']): C.GuardOutcome =>
-  ({ allowed: false, reason })
+const denied = (reason: Exclude<C.GuardOutcome, { allowed: true }>['reason']): C.GuardOutcome => ({
+  allowed: false,
+  reason,
+})
 
 export function createLifecycleGuard(deps: LifecycleDependencies): LifecycleGuard {
   const { repos } = deps
   async function administrator(actor: C.Actor) {
-    return actor.kind === 'admin' && !!actor.id && await deps.isAdministrator(actor)
+    return actor.kind === 'admin' && !!actor.id && (await deps.isAdministrator(actor))
   }
   async function shutdown(tx: C.Tx): Promise<C.GuardOutcome> {
     // Callers hold the Settings row lock through the domain decision. D1 checks
@@ -30,7 +32,7 @@ export function createLifecycleGuard(deps: LifecycleDependencies): LifecycleGuar
       if (!actor.id || !['owner', 'admin'].includes(actor.kind)) return denied('unauthorized')
       const settings = await readSettings(repos, tx, true)
       if (settings.lifecycle === 'active') {
-        return await repos.isHostEnabled(tx) ? { allowed: true } : denied('disabled')
+        return (await repos.isHostEnabled(tx)) ? { allowed: true } : denied('disabled')
       }
       return denied(settings.lifecycle === 'draining' ? 'draining' : 'disabled')
     },
@@ -42,8 +44,11 @@ export function createLifecycleGuard(deps: LifecycleDependencies): LifecycleGuar
       if (!parsed.success) return denied('unauthorized')
       const task = parsed.data
       // Continuation must never act as a second start path for ordinary backlog.
-      if (!task.started_at || !task.workflow_snapshot ||
-          !['ready', 'in_progress', 'blocked', 'in_review'].includes(task.status))
+      if (
+        !task.started_at ||
+        !task.workflow_snapshot ||
+        !['ready', 'in_progress', 'blocked', 'in_review'].includes(task.status)
+      )
         return denied('unauthorized')
       // Controls, epochs, unknown and resource safety remain T1/T2/T3/T5's checks.
       // Draining permits existing work, retries, review and rework to converge.
@@ -56,7 +61,8 @@ export function createLifecycleGuard(deps: LifecycleDependencies): LifecycleGuar
       if (settings.version !== command.expected_version)
         fail('version_conflict', 'Plugin settings version changed')
       if (command.command === 'disable') return shutdown(tx)
-      if (command.command === 'enable' && !(await repos.isHostEnabled(tx))) return denied('disabled')
+      if (command.command === 'enable' && !(await repos.isHostEnabled(tx)))
+        return denied('disabled')
       if (command.command === 'drain' && settings.lifecycle === 'disabled')
         return denied('disabled')
       return { allowed: true }

@@ -1,6 +1,6 @@
 import { createHash, randomUUID } from 'node:crypto'
-import { TEAMWORK_MOUNT_ROOT } from '../../../../internal/types/mount-probe.js'
 import { isDeepStrictEqual } from 'node:util'
+import { TEAMWORK_MOUNT_ROOT } from '../../../../internal/types/mount-probe.js'
 import * as C from '../../contracts/index.js'
 import { fail } from '../authz.js'
 import type { AfsPort, Clock, QueuePort, Repos } from '../ports.js'
@@ -66,9 +66,10 @@ export function storage(deps: ResourceDependencies) {
   }
   const workspace = (t: C.Task) => deps.workspaceId ?? t.coordinator_id
   async function rows(tx: C.Tx, t: C.Task) {
-    const values = current(await repos.resources(tx, t.id))
-      .filter(r => r.workspace_id === workspace(t))
-    if (values.length > 1 || values.some(r => r.type !== 'mount'))
+    const values = current(await repos.resources(tx, t.id)).filter(
+      (r) => r.workspace_id === workspace(t),
+    )
+    if (values.length > 1 || values.some((r) => r.type !== 'mount'))
       fail('invalid_transition', 'Workspace resource binding mismatch')
     return values
   }
@@ -190,6 +191,19 @@ export function storage(deps: ResourceDependencies) {
       clearTimeout(timer)
     }
   }
-  return { repos, ownerId, now, task, workspace, rows, record, operation, save, intent, bounded, fresh }
+  return {
+    repos,
+    ownerId,
+    now,
+    task,
+    workspace,
+    rows,
+    record,
+    operation,
+    save,
+    intent,
+    bounded,
+    fresh,
+  }
 }
 export type Storage = ReturnType<typeof storage>

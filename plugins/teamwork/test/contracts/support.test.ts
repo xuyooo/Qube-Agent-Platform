@@ -182,11 +182,14 @@ it('plugin guard registry rejects duplicates and preserves thrown checks', async
   expect(registry.get('teamwork')).toBe(guard)
   expect(() => registry.register('teamwork', guard)).toThrow('Duplicate')
   await expect(
-    registry.get('teamwork')?.mutate({
-      principal: { id: 'admin', role: 'admin' },
-      plugin_id: 'teamwork',
-      operation: 'disable',
-    }, async () => true),
+    registry.get('teamwork')?.mutate(
+      {
+        principal: { id: 'admin', role: 'admin' },
+        plugin_id: 'teamwork',
+        operation: 'disable',
+      },
+      async () => true,
+    ),
   ).rejects.toThrow('unavailable')
   registry.unregister('teamwork')
   expect(registry.get('teamwork')).toBeNull()

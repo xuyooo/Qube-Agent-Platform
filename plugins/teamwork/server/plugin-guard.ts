@@ -1,6 +1,6 @@
 import {
-  PluginGuardInputSchema,
   type PluginGuard,
+  PluginGuardInputSchema,
   type PluginGuardOutcome,
 } from '../../../internal/types/plugin-extensions.js'
 import { CommandError } from './authz.js'
@@ -9,34 +9,45 @@ import type { Clock, LifecycleGuard } from './ports.js'
 import { readSettings } from './protocol.js'
 
 const denied = (code: string, message: string): PluginGuardOutcome => ({
-  allowed: false, code, message,
+  allowed: false,
+  code,
+  message,
 })
 
 /** Settings are locked before the Host installation write on the same connection. */
-export function createPluginGuard(deps: LifecycleDependencies & {
-  lifecycle: LifecycleGuard
-  clock: Clock
-}): PluginGuard {
+export function createPluginGuard(
+  deps: LifecycleDependencies & {
+    lifecycle: LifecycleGuard
+    clock: Clock
+  },
+): PluginGuard {
   const { repos, lifecycle } = deps
   return {
     async mutate(raw, mutation) {
       const parsed = PluginGuardInputSchema.safeParse(raw)
-      if (!parsed.success || parsed.data.plugin_id !== 'teamwork' || parsed.data.principal.role !== 'admin') {
+      if (
+        !parsed.success ||
+        parsed.data.plugin_id !== 'teamwork' ||
+        parsed.data.principal.role !== 'admin'
+      ) {
         return denied('not_found', 'Plugin not found')
       }
       const input = parsed.data
       const actor = { id: input.principal.id, kind: 'admin' as const }
       try {
         if (!(await deps.isAdministrator(actor))) return denied('not_found', 'Plugin not found')
-        return await repos.withTx(async tx => {
+        return await repos.withTx(async (tx) => {
           const settings = await readSettings(repos, tx, true)
           const disabling = input.operation === 'disable' || input.operation === 'uninstall'
           if (disabling) {
-            const outcome = input.operation === 'uninstall'
-              ? await lifecycle.canUninstall(tx, actor)
-              : await lifecycle.canChange(tx, actor, {
-                  command: 'disable', request_id: 'host-disable', expected_version: settings.version,
-                })
+            const outcome =
+              input.operation === 'uninstall'
+                ? await lifecycle.canUninstall(tx, actor)
+                : await lifecycle.canChange(tx, actor, {
+                    command: 'disable',
+                    request_id: 'host-disable',
+                    expected_version: settings.version,
+                  })
             if (!outcome.allowed) {
               return denied(outcome.reason, `Plugin change denied: ${outcome.reason}`)
             }
@@ -46,10 +57,17 @@ export function createPluginGuard(deps: LifecycleDependencies & {
           })
           if (!changed) return denied('not_found', 'Plugin not found')
           if (disabling && settings.lifecycle !== 'disabled') {
-            const saved = await repos.saveSettings(tx, {
-              ...settings, lifecycle: 'disabled', version: settings.version + 1,
-              actor, updated_at: deps.clock.now().toISOString(),
-            }, settings.version)
+            const saved = await repos.saveSettings(
+              tx,
+              {
+                ...settings,
+                lifecycle: 'disabled',
+                version: settings.version + 1,
+                actor,
+                updated_at: deps.clock.now().toISOString(),
+              },
+              settings.version,
+            )
             if (!saved) throw new Error('Plugin lifecycle changed within transaction')
           }
           return { allowed: true }

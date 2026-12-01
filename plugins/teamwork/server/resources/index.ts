@@ -35,7 +35,8 @@ export function createResourceManager(deps: ResourceDependencies): ResourceManag
     if (action === 'unmount' || action === 'revoke')
       return (
         t.status !== 'done' &&
-        (['pause', 'cancel'].includes(t.control_intent) || t.status === 'cancelled' ||
+        (['pause', 'cancel'].includes(t.control_intent) ||
+          t.status === 'cancelled' ||
           (member && t.control_intent === 'submit_review'))
       )
     if (settings.lifecycle === 'disabled') return false

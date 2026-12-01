@@ -58,7 +58,10 @@ export function checkVersion(task: Task, expected: number): void {
 
 /** Rechecks the Host-authenticated turn before any replay or business write. */
 export async function agentTask(
-  repos: Repos, tx: Tx, raw: McpSessionContext, ref: RunRef,
+  repos: Repos,
+  tx: Tx,
+  raw: McpSessionContext,
+  ref: RunRef,
   role: 'coordinator' | 'member' | 'either' = 'coordinator',
 ) {
   const parsed = McpSessionContextSchema.safeParse(raw)
@@ -90,7 +93,10 @@ export async function agentTask(
     run.work_item_id !== binding.work_item_id ||
     (binding.role === 'coordinator'
       ? run.work_item_id !== null || context.workspace_id !== task.coordinator_id
-      : !item || item.task_id !== task.id || item.assignee_id !== context.workspace_id || item.status !== 'running') ||
+      : !item ||
+        item.task_id !== task.id ||
+        item.assignee_id !== context.workspace_id ||
+        item.status !== 'running') ||
     run.session_id !== context.session_id ||
     run.execution_id !== context.execution_id ||
     run.dispatch_epoch !== ref.dispatch_epoch
@@ -102,7 +108,9 @@ export async function agentTask(
     if (
       page.items.some(
         (other) =>
-          other.work_item_id === run.work_item_id && other.id !== run.id && other.attempt >= run.attempt,
+          other.work_item_id === run.work_item_id &&
+          other.id !== run.id &&
+          other.attempt >= run.attempt,
       )
     )
       fail('not_found', 'Managed turn superseded')

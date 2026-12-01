@@ -1,5 +1,5 @@
-import { CapabilitiesSchema, type Capabilities } from '../contracts/index.js'
-import { authorize, type Principal } from './authz.js'
+import { type Capabilities, CapabilitiesSchema } from '../contracts/index.js'
+import { type Principal, authorize } from './authz.js'
 import type { Repos } from './ports.js'
 import { readSettings } from './protocol.js'
 
@@ -11,7 +11,7 @@ export function createCapabilities(deps: {
 }) {
   return async (principal: Principal): Promise<Capabilities> => {
     authorize(principal)
-    const settings = await deps.repos.withTx(tx => readSettings(deps.repos, tx, false))
+    const settings = await deps.repos.withTx((tx) => readSettings(deps.repos, tx, false))
     const runtime = await deps.runtimeStatus()
     return CapabilitiesSchema.parse({
       protocol_major: settings.protocol_major,

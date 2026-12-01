@@ -1,18 +1,21 @@
-import { createElement, useEffect, useState, type ComponentType } from 'react'
+import { type ComponentType, createElement, useEffect, useState } from 'react'
 import { z } from 'zod'
 import { NativeQuestionSchema } from '../../../internal/types/native-execution.js'
 import type { HostSessionView } from '../contracts/index.js'
 import { createTeamworkClient, teamworkRequest } from './api.js'
 import { TeamworkBoard } from './board/Board.js'
 import boardStyles from './board/board.css'
-import { TeamworkDetail, type ReadSession } from './detail/Detail.js'
+import { type ReadSession, TeamworkDetail } from './detail/Detail.js'
 import detailStyles from './detail/detail.css'
 import memberStyles from './detail/work-items/work-items.css'
 import { subscribeToTeamwork } from './sse.js'
 
 interface TeamworkHost {
   ui: { SessionView: HostSessionView }
-  registerPlugin(plugin: { id: string; fleetApp: { id: string; Component: ComponentType<{ instanceId: string }> } }): void
+  registerPlugin(plugin: {
+    id: string
+    fleetApp: { id: string; Component: ComponentType<{ instanceId: string }> }
+  }): void
 }
 
 const host = (window as Window & { tos?: TeamworkHost }).tos
@@ -23,12 +26,14 @@ const sessionSchema = z.object({
   session_id: z.string().min(1),
   run_id: z.string().min(1).nullable(),
   workspace_id: z.string().min(1),
-  messages: z.array(z.object({
-    id: z.string().min(1),
-    role: z.enum(['user', 'assistant']),
-    content: z.string(),
-    created_at: z.iso.datetime({ offset: true }),
-  })),
+  messages: z.array(
+    z.object({
+      id: z.string().min(1),
+      role: z.enum(['user', 'assistant']),
+      content: z.string(),
+      created_at: z.iso.datetime({ offset: true }),
+    }),
+  ),
   question: NativeQuestionSchema.nullable(),
 })
 
@@ -43,7 +48,9 @@ const readSession: ReadSession = async (task, session, signal) => {
   return view
 }
 
-function taskFromUrl() { return new URLSearchParams(location.search).get('tw-task') }
+function taskFromUrl() {
+  return new URLSearchParams(location.search).get('tw-task')
+}
 
 function TeamworkApp() {
   const [taskId, setTaskId] = useState(taskFromUrl)
@@ -62,9 +69,18 @@ function TeamworkApp() {
     setTaskId(id)
   }
 
-  return createElement('div', { className: 'tw-app' },
+  return createElement(
+    'div',
+    { className: 'tw-app' },
     taskId
-      ? createElement(TeamworkDetail, { key: taskId, taskId, client, SessionView, readSession, close: () => openTask(null) })
+      ? createElement(TeamworkDetail, {
+          key: taskId,
+          taskId,
+          client,
+          SessionView,
+          readSession,
+          close: () => openTask(null),
+        })
       : createElement(TeamworkBoard, { client, openTask }),
   )
 }
