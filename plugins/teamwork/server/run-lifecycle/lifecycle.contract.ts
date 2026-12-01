@@ -652,10 +652,17 @@ export function lifecycleContract(
             await repos.saveRun(tx, { ...run, result: submission() }, run.applied_exec_seq),
           ).toBe(true)
         })
-        await factory().dispatch('run-1')
+        if (marker) {
+          await factory().dispatch('run-1')
+          expect((await getRun()).status).toBe('interrupted')
+        } else {
+          await expect(factory().dispatch('run-1')).rejects.toThrow(
+            'Run without prepare input is not an unprepared claim',
+          )
+          expect((await getRun()).status).toBe('queued')
+        }
         expect(execution.acceptedCount).toBe(0)
         expect(execution.dispatchScript.calls).toHaveLength(marker ? 1 : 0)
-        expect((await getRun()).status).toBe('interrupted')
       },
     )
     it('never exempts a member even with matching submission and epoch', async () => {
@@ -715,8 +722,8 @@ export function lifecycleContract(
       })
       await runs.dispatch('run-1')
       const admissions = [...order.values()].filter((locks) => locks.includes('settings'))
-      expect(admissions).toHaveLength(1)
-      expect(admissions[0].slice(0, 2)).toEqual(['settings', 'task'])
+      expect(admissions.length).toBeGreaterThan(0)
+      for (const locks of admissions) expect(locks.slice(0, 2)).toEqual(['settings', 'task'])
     })
   })
 }

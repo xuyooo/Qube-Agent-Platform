@@ -6,7 +6,10 @@ import { createReconcileWorker } from './reconcile.js'
 import { createSweepWorker } from './sweep.js'
 
 export const SWEEP_QUEUE = 'teamwork-sweep'
-export type TeamworkBoss = Pick<PgBoss, 'send' | 'createQueue' | 'getQueue' | 'updateQueue' | 'work' | 'offWork' | 'schedule'>
+export type TeamworkBoss = Pick<
+  PgBoss,
+  'send' | 'createQueue' | 'getQueueStats' | 'updateQueue' | 'work' | 'offWork' | 'schedule'
+>
 
 export interface TeamworkWorkerDependencies {
   /** Already started by Host, on the same database as repos. */
@@ -24,8 +27,10 @@ export async function prepareTeamworkQueues(boss: TeamworkBoss): Promise<void> {
   const options = { retryLimit: 5, retryDelay: 10, retryBackoff: true }
   for (const name of [RECONCILE_QUEUE, SWEEP_QUEUE]) {
     await boss.createQueue(name, options)
-    const queue = await boss.getQueue(name)
-    if (!queue || queue.policy !== 'standard')
+    // pg-boss loads queue metadata through its pool even for transactional sends.
+    // Populate that cache before a writer can hold a pool connection and task locks.
+    const queue = await boss.getQueueStats(name)
+    if (queue.policy !== 'standard')
       throw new Error(`Teamwork requires a standard durable queue: ${name}`)
     await boss.updateQueue(name, options)
   }
@@ -57,40 +62,55 @@ export function createTeamworkWorkers(deps: TeamworkWorkerDependencies) {
   }
 
   return {
-    get ready() { return ready },
+    get ready() {
+      return ready
+    },
     start(): Promise<void> {
       if (stopping) return Promise.reject(new Error('Teamwork workers are stopping'))
       if (starting) return starting
       starting = (async () => {
         try {
           await prepareTeamworkQueues(deps.boss)
-          const reconcileId = await deps.boss.work<unknown, void>(RECONCILE_QUEUE, { batchSize: 1 }, async jobs => {
-            for (const job of jobs) await reconcile(job)
-            // pg-boss acknowledges after this resolves; thrown failures retry.
-          })
+          const reconcileId = await deps.boss.work<unknown, void>(
+            RECONCILE_QUEUE,
+            { batchSize: 1 },
+            async (jobs) => {
+              for (const job of jobs) await reconcile(job)
+              // pg-boss acknowledges after this resolves; thrown failures retry.
+            },
+          )
           registrations.push({ name: RECONCILE_QUEUE, id: reconcileId })
-          const sweepId = await deps.boss.work<unknown, void>(SWEEP_QUEUE, { batchSize: 1 }, async jobs => {
-            for (const job of jobs) {
-              const query = PageQuerySchema.parse(job.data)
-              const result = await sweep(query)
-              if (result.next_cursor !== null) {
-                // Persist continuation before acknowledging the current page.
-                // A crash after send can replay a page; D1 wake receipts absorb it.
-                const id = await deps.boss.send(SWEEP_QUEUE, { limit: 100, cursor: result.next_cursor })
-                if (!id) throw new Error('Teamwork sweep continuation was not persisted')
+          const sweepId = await deps.boss.work<unknown, void>(
+            SWEEP_QUEUE,
+            { batchSize: 1 },
+            async (jobs) => {
+              for (const job of jobs) {
+                const query = PageQuerySchema.parse(job.data)
+                const result = await sweep(query)
+                if (result.next_cursor !== null) {
+                  // Persist continuation before acknowledging the current page.
+                  // A crash after send can replay a page; D1 wake receipts absorb it.
+                  const id = await deps.boss.send(SWEEP_QUEUE, {
+                    limit: 100,
+                    cursor: result.next_cursor,
+                  })
+                  if (!id) throw new Error('Teamwork sweep continuation was not persisted')
+                }
               }
-            }
-          })
+            },
+          )
           registrations.push({ name: SWEEP_QUEUE, id: sweepId })
           // Durable cron starts each scan from the beginning; offset-page changes
           // and exhausted retries recover on the next scan, never via fake facts.
           await deps.boss.schedule(SWEEP_QUEUE, '* * * * *', { limit: 100 }, { tz: 'UTC' })
-          if (!await deps.boss.send(SWEEP_QUEUE, { limit: 100 }))
+          if (!(await deps.boss.send(SWEEP_QUEUE, { limit: 100 })))
             throw new Error('Initial Teamwork sweep was not persisted')
           ready = !stopping
         } catch (error) {
           ready = false
-          try { await removeWorkers() } catch (cleanupError) {
+          try {
+            await removeWorkers()
+          } catch (cleanupError) {
             stopping = true
             throw new AggregateError([error, cleanupError], 'Teamwork worker registration failed')
           }
@@ -108,7 +128,7 @@ export function createTeamworkWorkers(deps: TeamworkWorkerDependencies) {
           // Startup failure is delivered to start's caller. Still retry cleanup.
           if (starting) await starting.catch(() => {})
           await removeWorkers()
-        })().catch(error => {
+        })().catch((error) => {
           stoppingPromise = undefined
           throw error
         })

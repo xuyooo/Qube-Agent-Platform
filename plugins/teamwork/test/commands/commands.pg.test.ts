@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, describe } from 'vitest'
 import type { ReconcileJob } from '../../contracts/index.js'
 import { RECONCILE_QUEUE, createQueue, createRepos } from '../../server/db/index.js'
+import { prepareTeamworkQueues } from '../../worker/register.js'
 import { commandContract } from './commands.contract.js'
 import { reviewContract } from './review.contract.js'
 
@@ -17,7 +18,7 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)(
         '../../../../control-plane/test/teamwork/db-harness.js'
       )
       db = await createTestDatabase(process.env.TEST_DATABASE_URL!)
-      await db.boss.createQueue(RECONCILE_QUEUE)
+      await prepareTeamworkQueues(db.boss)
     }, 120_000)
     afterAll(async () => {
       if (db) await db.close()

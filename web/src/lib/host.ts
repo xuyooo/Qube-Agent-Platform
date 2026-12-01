@@ -36,8 +36,8 @@ import * as React from 'react'
 import * as ReactDOM from 'react-dom'
 import * as ReactJSXRuntime from 'react/jsx-runtime'
 import { events } from './host-events'
-import { HostSessionView } from './session-view/HostSessionView'
 import { type PluginPanel, registerPanel } from './panel-registry'
+import { HostSessionView } from './session-view/HostSessionView'
 
 interface QapHost {
   version: string
@@ -90,7 +90,7 @@ export function installHost(): void {
     registerPanel,
     registerToolRenderer,
     events,
-    ui: { Markdown, SessionView: HostSessionView, useResolvedTheme }
+    ui: { Markdown, SessionView: HostSessionView, useResolvedTheme },
     workspace: {
       useSlotContext,
       useAgentSessionActions,

@@ -47,7 +47,10 @@ export const states = TaskStatusSchema.options;
           types: ['node'],
           typeRoots: [resolve(plugin, 'node_modules/@types')],
         },
-        include: [resolve(dir, 'consumer.ts')],
+        include: [
+          resolve(dir, 'consumer.ts'),
+          ...(consumer === 'web' ? [resolve(root, 'web/src/vite-env.d.ts')] : []),
+        ],
         exclude: [],
       },
       null,
@@ -66,6 +69,9 @@ export const states = TaskStatusSchema.options;
     format: 'esm',
     outfile: resolve(dir, 'consumer.js'),
     tsconfig: resolve(dir, 'tsconfig.json'),
+    ...(consumer === 'web'
+      ? { external: ['react', 'react/jsx-runtime'], loader: { '.css': 'text' } }
+      : {}),
     metafile: true,
   })
   if (

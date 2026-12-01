@@ -18,6 +18,8 @@ export function reviewContract(
       submitted_at: epoch,
     }
     const resource = resourceFixture({
+      workspace_id: 'workspace-1',
+      type: 'mount',
       state: 'sealed',
       observed_mode: 'read_only',
       external_id: 'share-1',

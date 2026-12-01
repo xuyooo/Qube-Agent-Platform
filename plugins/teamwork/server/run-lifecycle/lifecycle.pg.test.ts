@@ -6,6 +6,7 @@ import { FakeClock } from '../../test/fakes/clock.js'
 import { FakeLifecycleGuard } from '../../test/fakes/collaborators.js'
 import { FakeExecution } from '../../test/fakes/execution.js'
 import { runFixture, taskFixture } from '../../test/mocks/fixtures.js'
+import { prepareTeamworkQueues } from '../../worker/register.js'
 import { RECONCILE_QUEUE, createQueue, createRepos } from '../db/index.js'
 import { createRunLifecycle } from './index.js'
 import { lifecycleContract, workflow } from './lifecycle.contract.js'
@@ -24,7 +25,7 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('T2 real PostgreSQL + pg-boss', 
       '../../../../control-plane/test/teamwork/db-harness.js'
     )
     db = await createTestDatabase(process.env.TEST_DATABASE_URL!)
-    await db.boss.createQueue(RECONCILE_QUEUE)
+    await prepareTeamworkQueues(db.boss)
     return { repos: createRepos(db.pool), queue: createQueue(db.boss) }
   }
   lifecycleContract('same lifecycle contract on D1', ports)

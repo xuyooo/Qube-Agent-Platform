@@ -2,6 +2,7 @@ import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 const db = vi.hoisted(() => ({
   getSession: vi.fn(),
+  isManagedSession: vi.fn().mockResolvedValue(false),
   sessionHasLiveTurn: vi.fn(),
   getLatestAgentCall: vi.fn(),
   consumeAgentCall: vi.fn(),

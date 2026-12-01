@@ -152,16 +152,35 @@ it('rejects submission with unaccepted required work', async () => {
 })
 it('rework retains historical result and blocks dispatch pending resource restoration', async () => {
   await seed({ status: 'in_review', result_run_id: 'run-1' })
-  await command({
-    command: 'rework',
+  const result = {
+    run_id: 'run-1',
+    summary: 'Initial submission',
+    artifact_ids: [],
+    criteria_evidence: [],
+    digest: 'd',
+    submitted_at: epoch,
+  }
+  await h.repos.withTx((tx) => h.repos.insertRun(tx, runFixture({ status: 'succeeded', result })))
+  const rework = {
+    command: 'rework' as const,
     request_id: 'rework',
     expected_version: 0,
     reason: 'Missing evidence',
-  })
-  expect((await h.service.get(principal, 'task-1')).task).toMatchObject({
+  }
+  const response = await command(rework)
+  expect(await command(rework)).toEqual(response)
+  const detail = await h.service.get(principal, 'task-1')
+  expect(detail.task).toMatchObject({
     status: 'blocked',
-    result_run_id: 'run-1',
+    result_run_id: null,
     blocked_reason: { code: 'waiting_resource' },
+  })
+  expect(detail.current_submission).toBeNull()
+  await h.repos.withTx(async (tx) => {
+    expect((await h.repos.getRun(tx, 'run-1'))?.result).toEqual(result)
+    expect(await h.repos.pendingInputs(tx, 'task-1')).toMatchObject([
+      { request_id: 'rework', text: expect.stringMatching(/run-1.*Missing evidence/) },
+    ])
   })
   expect(h.resources.restoreScript.calls).toHaveLength(0)
 })

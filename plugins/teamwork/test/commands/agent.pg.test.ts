@@ -1,5 +1,6 @@
 import { describe } from 'vitest'
-import { RECONCILE_QUEUE, createQueue, createRepos } from '../../server/db/index.js'
+import { createQueue, createRepos } from '../../server/db/index.js'
+import { prepareTeamworkQueues } from '../../worker/register.js'
 import { agentContract } from './agent.contract.js'
 describe.skipIf(!process.env.TEST_DATABASE_URL)('agent commands on isolated real PG', () => {
   agentContract('D1 + pg-boss', async () => {
@@ -8,7 +9,7 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('agent commands on isolated real
     )
     const db = await createTestDatabase(process.env.TEST_DATABASE_URL!)
     try {
-      await db.boss.createQueue(RECONCILE_QUEUE)
+      await prepareTeamworkQueues(db.boss)
     } catch (error) {
       await db.close()
       throw error

@@ -18,7 +18,8 @@ describe('T1 agent submission with real T2 lifecycle', () => {
       const h = setup()
       const afs = new FakeAfs(h.clock)
       const resources = createResourceManager({ ...h, afs, ownerId: 'owner-1' })
-      h.lifecycle.canContinueScript.next(() => ({ allowed: true }))
+      // Read admission, recheck before recording prepare, then authorize send.
+      for (let i = 0; i < 3; i++) h.lifecycle.canContinueScript.returns({ allowed: true })
       const lifecycle = createRunLifecycle({
         ...h,
         ownerId: 'owner-1',
@@ -57,7 +58,13 @@ describe('T1 agent submission with real T2 lifecycle', () => {
         () => null,
         (error: Error) => error,
       )
-      await running.promise
+      await Promise.race([
+        running.promise,
+        pending.then((error) => {
+          if (error) throw error
+          if (!send.mock.calls.length) throw new Error('Run finished before dispatch')
+        }),
+      ])
       if (ack === 'normal') expect(await pending).toBeNull()
       const version = async () =>
         (await h.repos.withTx((tx) => h.repos.getTask(tx, 'task-1', 'owner-1', false)))!.version
@@ -142,7 +149,8 @@ describe('T1 agent submission with real T2 lifecycle', () => {
     'preserves submission or targets later control during %s ACK',
     async (mode) => {
       const h = setup()
-      h.lifecycle.canContinueScript.next(() => ({ allowed: true }))
+      // Read admission, recheck before recording prepare, then authorize send.
+      for (let i = 0; i < 3; i++) h.lifecycle.canContinueScript.returns({ allowed: true })
       const lifecycle = createRunLifecycle({
         ...h,
         ownerId: 'owner-1',

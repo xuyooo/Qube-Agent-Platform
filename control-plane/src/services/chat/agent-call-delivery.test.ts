@@ -22,7 +22,10 @@ vi.mock('../db/agent-calls', () => calls)
 const access = vi.hoisted(() => ({ canAccessWorkspace: vi.fn(), getUser: vi.fn() }))
 vi.mock('../../lib/workspace-access', () => access)
 vi.mock('../db/users', () => access)
-const sessions = vi.hoisted(() => ({ getSession: vi.fn() }))
+const sessions = vi.hoisted(() => ({
+  getSession: vi.fn(),
+  isManagedSession: vi.fn().mockResolvedValue(false),
+}))
 vi.mock('../db/sessions', () => sessions)
 const workspaces = vi.hoisted(() => ({ getWorkspace: vi.fn() }))
 vi.mock('../db/workspaces', () => workspaces)

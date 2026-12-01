@@ -21,6 +21,7 @@ vi.mock('../workspace-autostart', () => ({
 const claimRows = vi.hoisted(() => new Map<string, string>())
 vi.mock('../db/sessions', () => ({
   getSession: vi.fn(),
+  isManagedSession: vi.fn().mockResolvedValue(false),
   transitionSessionStatus: vi.fn(),
   takePendingMessage: vi.fn(),
   restorePendingMessage: vi.fn(),
@@ -31,6 +32,7 @@ vi.mock('../db/sessions', () => ({
   }),
   adoptSessionTurn: vi.fn(async (sid: string, token: string) => {
     claimRows.set(sid, token)
+    return true
   }),
   renewSessionTurn: vi.fn(async (sid: string, token: string) => claimRows.get(sid) === token),
   releaseSessionTurn: vi.fn(async (sid: string, token: string) => {

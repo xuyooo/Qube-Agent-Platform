@@ -24,9 +24,14 @@ vi.mock('../lib/sse', () => ({
   createInterceptedSSEResponse: vi.fn(),
   createReconnectSSEResponse: vi.fn(),
 }))
-vi.mock('../services/db/sessions', () => ({ transitionSessionStatus: vi.fn() }))
+vi.mock('../services/db/sessions', () => ({
+  getSession: vi.fn().mockResolvedValue({ workspace_id: 'ws1' }),
+  isManagedSession: vi.fn().mockResolvedValue(false),
+  transitionSessionStatus: vi.fn(),
+}))
 
 const { createProxyRoutes } = await import('./proxy')
+const { isManagedSession } = await import('../services/db/sessions')
 
 const WORKSPACE = { id: 'ws1', user_id: 'u1', status: 'running', is_system: false }
 
@@ -46,6 +51,19 @@ describe('agent proxy headers deadline', () => {
     vi.useRealTimers()
     getWorkspace.mockReset()
     getWorkspace.mockResolvedValue(WORKSPACE)
+  })
+
+  it('rejects managed sessions before contacting the workspace runtime', async () => {
+    vi.mocked(isManagedSession).mockResolvedValueOnce(true)
+    const upstream = vi.fn()
+    vi.stubGlobal('fetch', upstream)
+    try {
+      const response = await buildApp().request('/_proxy/agent/ws1/sessions/s1/pending-question')
+      expect(response.status).toBe(404)
+      expect(upstream).not.toHaveBeenCalled()
+    } finally {
+      vi.unstubAllGlobals()
+    }
   })
 
   it('answers 504 when the pod never produces headers', async () => {
