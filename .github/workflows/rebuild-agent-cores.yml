@@ -1,0 +1,96 @@
+name: Rebuild Agent Cores
+on:
+  push:
+    branches: [codex/rebuild-agent-cores-20261208]
+  workflow_dispatch:
+permissions:
+  contents: read
+  packages: write
+env:
+  IMAGE_PREFIX: ghcr.io/xuyooo/qap
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { arch: amd64, runner: ubuntu-latest }
+          - { arch: arm64, runner: ubuntu-24.04-arm }
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Build shared agent-browser CLI
+        shell: bash
+        env:
+          ARCH: ${{ matrix.arch }}
+        run: |
+          mkdir -p /tmp/qap-digests
+          cli="$IMAGE_PREFIX/qap-agent-browser-cli"
+          docker buildx build --no-cache --platform "linux/$ARCH" \
+            --file agents/agent-browser-cli/Dockerfile \
+            --output "type=image,name=$cli,push-by-digest=true,name-canonical=true,push=true" \
+            --metadata-file /tmp/qap-cli-metadata.json .
+          jq -er '."containerimage.digest" | select(test("^sha256:[a-f0-9]{64}$"))' \
+            /tmp/qap-cli-metadata.json > /tmp/qap-digests/qap-agent-browser-cli
+      - name: Rebuild four Core images
+        shell: bash
+        env:
+          ARCH: ${{ matrix.arch }}
+        run: |
+          fail=0
+          cli="$IMAGE_PREFIX/qap-agent-browser-cli@$(cat /tmp/qap-digests/qap-agent-browser-cli)"
+          for core in claude-code codex goose dsh; do
+            image="qap-agent-$core"
+            if docker buildx build --no-cache --platform "linux/$ARCH" \
+              --file "agents/$core/Dockerfile" \
+              --build-arg "AGENT_BROWSER_CLI_IMAGE=$cli" --build-arg "GIT_SHA=$GITHUB_SHA" \
+              --output "type=image,name=$IMAGE_PREFIX/$image,push-by-digest=true,name-canonical=true,push=true" \
+              --metadata-file "/tmp/$image.json" . &&
+              digest=$(jq -er '."containerimage.digest" | select(test("^sha256:[a-f0-9]{64}$"))' "/tmp/$image.json"); then
+              printf '%s\n' "$digest" > "/tmp/qap-digests/$image"
+            else
+              echo "::error::$image failed on $ARCH"
+              fail=1
+            fi
+          done
+          exit "$fail"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: qap-digests-${{ matrix.arch }}
+          path: /tmp/qap-digests/
+          if-no-files-found: error
+  candidates:
+    runs-on: ubuntu-latest
+    needs: build
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: qap-digests-*
+          path: /tmp/qap-digests
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Publish and inspect multi-architecture candidates
+        shell: bash
+        run: |
+          for image in qap-agent-browser-cli qap-agent-claude-code qap-agent-codex qap-agent-goose qap-agent-dsh; do
+            ref="$IMAGE_PREFIX/$image"
+            tag="rebuild-${GITHUB_SHA::12}"
+            tags=(-t "$ref:$tag")
+            if [[ "$image" == qap-agent-browser-cli ]]; then tags+=(-t "$ref:0.45.0"); fi
+            docker buildx imagetools create "${tags[@]}" \
+              "$ref@$(cat "/tmp/qap-digests/qap-digests-amd64/$image")" \
+              "$ref@$(cat "/tmp/qap-digests/qap-digests-arm64/$image")"
+            docker buildx imagetools inspect "$ref:$tag"
+            docker buildx imagetools inspect --raw "$ref:$tag" |
+              jq -e '[.manifests[] | select(.platform.os=="linux") | .platform.architecture] | sort == ["amd64","arm64"]'
+          done

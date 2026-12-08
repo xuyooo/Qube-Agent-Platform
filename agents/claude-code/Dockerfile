@@ -1,3 +1,5 @@
+ARG AGENT_BROWSER_CLI_IMAGE=ghcr.io/xuyooo/qap/qap-agent-browser-cli:0.45.0
+
 # === Build stage ===
 FROM node:20-slim AS builder
 
@@ -38,6 +40,7 @@ RUN npm run build \
     && cp -r /build/internal/agent-skills/platform dist/internal/agent-skills/
 
 # === Runtime stage ===
+FROM ${AGENT_BROWSER_CLI_IMAGE} AS agent_browser_cli
 FROM sigoden/dufs:latest AS dufs
 FROM tsl0922/ttyd:latest AS ttyd
 FROM node:20-slim
@@ -76,14 +79,8 @@ RUN case "$TARGETARCH" in amd64) UV_ARCH=x86_64 ;; arm64) UV_ARCH=aarch64 ;; \
     | tar xz --strip-components=1 -C /usr/local/bin \
         uv-${UV_ARCH}-unknown-linux-gnu/uv uv-${UV_ARCH}-unknown-linux-gnu/uvx
 
-# agent-browser (tarball ships every arch; pick by TARGETARCH)
-RUN case "$TARGETARCH" in amd64) AB_ARCH=x64 ;; arm64) AB_ARCH=arm64 ;; \
-        *) echo "unsupported TARGETARCH=$TARGETARCH" >&2; exit 1 ;; esac \
-    && npm pack agent-browser --pack-destination /tmp \
-    && tar xzf /tmp/agent-browser-*.tgz -C /tmp \
-    && cp /tmp/package/bin/agent-browser-linux-${AB_ARCH} /usr/local/bin/agent-browser \
-    && chmod +x /usr/local/bin/agent-browser \
-    && rm -rf /tmp/agent-browser-* /tmp/package
+COPY --from=agent_browser_cli /usr/local/bin/agent-browser /usr/local/bin/agent-browser
+RUN agent-browser --version
 
 WORKDIR /app
 
