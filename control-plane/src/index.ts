@@ -58,7 +58,13 @@ if (process.env.DISABLE_RECONCILE === '1') {
 } else {
   startReconcileLoop()
 }
-await startTeamwork(await startJobQueue())
+const jobs = await startJobQueue()
+try {
+  await startTeamwork(jobs)
+} catch (error) {
+  // Plugin requests and managed sessions fail closed while the host stays available.
+  console.error('[Teamwork] startup failed, plugin unavailable', error instanceof Error ? error.name : 'Error')
+}
 await initNotificationQueue()
 await initSkillReloadQueue()
 

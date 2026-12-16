@@ -214,7 +214,7 @@ export class InMemoryRepos implements Repos {
       },
     })
   }
-  async getCommand(tx: C.Tx, scope: string, request: string) {
+  async getCommand(tx: C.Tx, scope: string, request: string): Promise<C.CommandRecord | null> {
     return structuredClone(this.data(tx).commands.get(key(scope, request)) ?? null)
   }
   async claimCommand(tx: C.Tx, command: C.CommandRecord) {
@@ -230,7 +230,7 @@ export class InMemoryRepos implements Repos {
     if (!s.commands.has(k)) throw new Error('Command not claimed')
     s.commands.set(k, C.CommandRecordSchema.parse(command))
   }
-  async appendEvent(tx: C.Tx, event: Omit<C.Event, 'id'>) {
+  async appendEvent(tx: C.Tx, event: Omit<C.Event, 'id'>): Promise<C.Event> {
     const s = this.data(tx)
     this.taskExists(s, event.task_id)
     const old = s.events.find((e) => e.dedupe_key === event.dedupe_key)
@@ -239,7 +239,7 @@ export class InMemoryRepos implements Repos {
     s.events.push(row)
     return structuredClone(row)
   }
-  async events(tx: C.Tx, task: string, query: C.PageQuery) {
+  async events(tx: C.Tx, task: string, query: C.PageQuery): Promise<C.Page<C.Event>> {
     return page(
       this.data(tx).events.filter((e) => e.task_id === task),
       query,

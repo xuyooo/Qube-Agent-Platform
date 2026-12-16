@@ -38,7 +38,12 @@ COPY internal/theme /app/internal/theme
 # and tsconfig path "../internal/ui-sdk/src/index.ts"; deps resolve from web/node_modules.
 COPY internal/ui-sdk /app/internal/ui-sdk
 
-# Teamwork is a separate source package; no production entry is registered in F0.
+# @qap/types declares `zod` as a runtime dep. The web build's tsc step resolves
+# zod relative to /app/internal/types/, which has no node_modules of its
+# own, so install them here.
+RUN cd /app/internal/types && npm install --no-audit --no-fund
+
+# Both the plugin and Web import schemas from internal/types.
 COPY plugins/teamwork/package.json plugins/teamwork/package-lock.json /app/plugins/teamwork/
 RUN cd /app/plugins/teamwork && npm ci --ignore-scripts
 COPY plugins/teamwork/contracts /app/plugins/teamwork/contracts
@@ -58,11 +63,6 @@ ENV VITE_DOCS_URL=$VITE_DOCS_URL
 ENV VITE_CHANNEL_GATEWAY_PUBLIC_URL=$VITE_CHANNEL_GATEWAY_PUBLIC_URL
 ENV VITE_APP_VERSION=$GIT_SHA
 ENV VITE_BUILD_TIME=$BUILD_TIME
-
-# @qap/types declares `zod` as a runtime dep. The web build's tsc step resolves
-# zod relative to /app/internal/types/, which has no node_modules of its
-# own, so install them here.
-RUN cd /app/internal/types && npm install --no-audit --no-fund
 
 # @qap/ui-sdk is consumed via its src (vite alias + tsconfig path). ui-sdk
 # lives OUTSIDE the vite root (/app/web), so vite's resolve.dedupe does NOT reach

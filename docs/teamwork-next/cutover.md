@@ -16,8 +16,9 @@
 ## 迁移和回滚
 
 1. 停止 Preview 写入，保存 PostgreSQL 备份，记录 Preview 任务关联的 AFS 共享资源。备份和切换验证交由发布值班执行。
-2. `151_teamwork_cutover.sql` 由 Control Plane 的既有启动迁移执行器在事务内运行。三张 Preview 表的内容复制到受限的 `teamwork_preview_archive` schema；新任务表不导入历史状态。普通会话、消息和共享目录的数据单独保留。
-3. 切换后从现有插件管理接口上传镜像中的 `/app/teamwork/teamwork.js`。元数据来自同目录 `plugin.json`，声明 `lazy: true`、`protocol_major: 1` 和 `fleet_app`。验收静态工作区和自带环境。
-4. 如需回滚，先停止新任务及写入并保留 Teamwork SQLite 卷和新领域 PostgreSQL 数据。使用切换前快照恢复旧版本数据库，再启动已记录的旧镜像。根据切换后写入清单恢复或保留数据；不要将旧镜像指向已经执行 151 的数据库。
+2. 常规启动只创建托管执行和看板表。不会自动归档或删除 Preview 表。新版不提供旧 API。切换前确认备份、密钥、证书、Runtime 和 AFS 就绪。未启用 Teamwork 时新接口返回 503，普通服务正常运行。
+3. 上传镜像中的 /app/teamwork/teamwork.js，使用同目录 plugin.json 元数据。确认插件已启用、Worker 就绪、可用工作区可选，并完成一次任务和下载验收。
+4. 仅在确认退出 Preview 且已备份后，运维人员可使用仓库 control-plane/scripts/archive-teamwork-preview.sql 在目标库手工归档。脚本校验启用状态并在同一个事务中归档三张旧表。归档不会把历史任务导入新看板。归档前避免删除旧任务引用的工作区。
+5. 回滚前停止新任务及写入，保留托管卷与新领域数据。若已归档，先恢复切换前快照，并处理切换后的新增写入，再启动旧镜像。
 
 运行环境验收见 [统一验收清单](12-claude-acceptance.md)。

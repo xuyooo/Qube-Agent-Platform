@@ -20,7 +20,7 @@
     "lint": "biome check contracts server worker web test scripts"
   },
   "dependencies": {
-    "zod": "^4.3.6"
+    "zod": "4.3.6"
   },
   "devDependencies": {
     "@biomejs/biome": "^1.9.0",
