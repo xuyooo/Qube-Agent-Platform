@@ -13,6 +13,9 @@ vi.mock('../lib/service-hooks', () => ({ fireDeleteHooks: vi.fn() }))
 vi.mock('../lib/jobs', () => ({ cancelScheduleTimer: vi.fn() }))
 vi.mock('./db/environments', () => ({ getWorkspacePlacementEnv: vi.fn() }))
 vi.mock('./db/sessions', () => ({ resetAllSessionsIdle: vi.fn() }))
+vi.mock('./teamwork-workspaces', () => ({
+  withWorkspaceDeletion: vi.fn((_id: string, destroy: () => Promise<void>) => destroy()),
+}))
 vi.mock('./db/workspaces', () => ({ deleteWorkspace: vi.fn(), updateWorkspace: vi.fn() }))
 vi.mock('./placement', () => ({ setDesiredPhase: vi.fn() }))
 vi.mock('./k8s', () => ({ destroy: vi.fn() }))
@@ -25,6 +28,7 @@ import { getWorkspacePlacementEnv } from './db/environments'
 import { deleteWorkspace, updateWorkspace } from './db/workspaces'
 import * as k8s from './k8s'
 import { setDesiredPhase } from './placement'
+import { withWorkspaceDeletion } from './teamwork-workspaces'
 import { drainAfterStop, drainBeforeDelete } from './usage/teardown'
 import { destroyWorkspace, stopWorkspace } from './workspace-lifecycle'
 
@@ -33,6 +37,15 @@ const ws = { id: 'ws1' } as Workspace
 beforeEach(() => vi.clearAllMocks())
 
 describe('destroyWorkspace', () => {
+  it('refuses active Teamwork before teardown, including forced deletion', async () => {
+    vi.mocked(withWorkspaceDeletion).mockRejectedValueOnce(new Error('active task'))
+    await expect(destroyWorkspace(ws, true)).rejects.toThrow('active task')
+    expect(k8s.destroy).not.toHaveBeenCalled()
+    expect(setDesiredPhase).not.toHaveBeenCalled()
+    expect(deleteWorkspace).not.toHaveBeenCalled()
+    expect(drainBeforeDelete).not.toHaveBeenCalled()
+  })
+
   it('tears a built-in workspace down by shape (k8s.destroy)', async () => {
     vi.mocked(getWorkspacePlacementEnv).mockResolvedValue({ isBuiltin: true } as never)
 

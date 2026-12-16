@@ -68,7 +68,7 @@ export async function startTeamwork(boss: PgBoss): Promise<void> {
   }
 
   teamwork = await createTeamworkAssembly({
-    pool, boss, managedAfs: createManagedAfsTransport(),
+    pool, boss, environmentIds: [...keys.keys()], managedAfs: createManagedAfsTransport(),
     runtime: {
       select, lookup,
       async list() {

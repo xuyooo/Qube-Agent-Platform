@@ -1,8 +1,10 @@
 -- Core execution identity, independent of orchestration/domain tables.
 -- Applied by the existing migration loader, before 150_teamwork_domain.sql.
+-- Historical identities survive deletion of the workspace and its ordinary session rows.
+-- Core checks live ownership during admission. Active tasks block workspace teardown.
 CREATE TABLE public.managed_sessions (
-    session_id text PRIMARY KEY REFERENCES public.sessions(id),
-    workspace_id text NOT NULL REFERENCES public.workspaces(id),
+    session_id text PRIMARY KEY,
+    workspace_id text NOT NULL,
     owner_id text NOT NULL,
     owner_ref text NOT NULL,
     turn_owner text NOT NULL DEFAULT 'orchestrator' CHECK (turn_owner = 'orchestrator'),
@@ -14,7 +16,7 @@ CREATE TABLE public.managed_executions (
     id text PRIMARY KEY,
     dispatch_key text NOT NULL UNIQUE,
     session_id text NOT NULL REFERENCES public.managed_sessions(session_id),
-    workspace_id text NOT NULL REFERENCES public.workspaces(id),
+    workspace_id text NOT NULL,
     owner_id text NOT NULL,
     owner_ref text NOT NULL,
     input jsonb NOT NULL,
@@ -37,6 +39,9 @@ CREATE UNIQUE INDEX managed_executions_active_session ON public.managed_executio
     WHERE send_committed AND fact->>'status' IN ('starting','running','waiting_input','unknown');
 CREATE INDEX managed_executions_recovery ON public.managed_executions(id)
     WHERE send_committed AND fact->>'status' IN ('starting','running','waiting_input','unknown');
+
+CREATE INDEX managed_execution_workspace_active ON public.managed_executions(workspace_id)
+    WHERE fact->>'status' IN ('queued','starting','running','waiting_input','unknown');
 
 -- A stale request from a previous managed turn must not be attributed to a
 -- later execution of the same Session.

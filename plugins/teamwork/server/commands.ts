@@ -22,7 +22,7 @@ export interface CommandDependencies {
   machine: TaskStateMachine
   execution: ExecutionPort
   /** Host checks that the coordinator workspace belongs to this owner scope. */
-  authorizeWorkspace(principal: Principal, workspaceId: string): Promise<boolean>
+  authorizeWorkspace(principal: Principal, workspaceId: string, tx?: C.Tx): Promise<boolean>
 }
 export function createCommands(deps: CommandDependencies) {
   const { repos, clock, queue, machine } = deps
@@ -125,7 +125,6 @@ export function createCommands(deps: CommandDependencies) {
     // Check existing task ownership before any workspace lookup or replay.
     const task = await repos.withTx((tx) => ownedTask(repos, tx, principal, taskId, false))
     if (command.command === 'update_draft') await workspace(principal, command.draft.coordinator_id)
-    if (command.command === 'start') await workspace(principal, task.coordinator_id)
     if (command.command === 'accept') {
       const preparation = await repos.withTx(async (tx) => {
         const locked = await ownedTask(repos, tx, principal, taskId)
@@ -147,6 +146,11 @@ export function createCommands(deps: CommandDependencies) {
     return repos.withTx(async (tx) => {
       if (['start', 'resume', 'retry'].includes(command.command)) await repos.getSettings(tx, true)
       const locked = await ownedTask(repos, tx, principal, taskId)
+      if (
+        command.command === 'start' &&
+        !(await deps.authorizeWorkspace(principal, locked.coordinator_id, tx))
+      )
+        fail('not_found', 'Coordinator workspace unavailable')
       const record = await claim(tx, principal, `task:${taskId}`, command.request_id, command)
       if (record.response) return C.CommandResponseSchema.parse(record.response)
       // Start holds the same Settings row as T6 drain. No Runtime/AFS call here.
@@ -350,7 +354,13 @@ export function createCommands(deps: CommandDependencies) {
       id: string,
       kind: 'workItems' | 'runs' | 'sessions' | 'artifacts' | 'events',
       value: C.PageQuery,
-    ) {
+    ): Promise<
+      | C.Page<C.WorkItem>
+      | C.Page<C.Run>
+      | C.Page<C.SessionBinding>
+      | C.Page<C.Artifact>
+      | C.Page<C.Event>
+    > {
       const query = C.PageQuerySchema.parse(value)
       return repos.withTx(async (tx) => {
         await ownedTask(repos, tx, principal, id, false)

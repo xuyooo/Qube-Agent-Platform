@@ -21,6 +21,7 @@ import { bumpWorkspaceSpec, placeWorkspace } from '../../services/placement'
 import { chooseEnvironment } from '../../services/placement-decision'
 import { skillRepo } from '../../services/skills-composition'
 import { bindWorkspaceToTemplate } from '../../services/template-workspace'
+import { TeamworkWorkspaceBusy } from '../../services/teamwork-workspaces'
 import { UsageNotDrained } from '../../services/usage/teardown'
 import { applyWorkspaceConfigUpdate } from '../../services/workspace-config'
 import { destroyWorkspace } from '../../services/workspace-lifecycle'
@@ -333,7 +334,7 @@ write.openapi(deleteRouteDef, async (c) => {
   try {
     await destroyWorkspace(workspace, force === 'true')
   } catch (e) {
-    if (e instanceof UsageNotDrained) return c.json({ error: e.message }, 409)
+    if (e instanceof UsageNotDrained || e instanceof TeamworkWorkspaceBusy) return c.json({ error: e.message }, 409)
     throw e
   }
   return c.json({ success: true }, 200)

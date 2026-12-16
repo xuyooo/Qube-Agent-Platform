@@ -9,6 +9,7 @@ import { mcpScopeRegistry } from './mcp/scope-registry'
 import type { JwtPayload } from './services/auth'
 import { createExecutionService, ExecutionError, type ExecutionDependencies } from './services/execution'
 import { createManagedRuntimeTransport, managedExecutionSlots } from './services/execution/runtime-http'
+import { admitWorkspace } from './services/teamwork-workspaces'
 import { pluginGuardRegistry } from './services/plugin-guard-registry'
 import { createTeamworkAfs, type ManagedAfsTransport } from './services/teamwork-afs'
 
@@ -30,6 +31,7 @@ export type TeamworkAssemblyOptions = AfsAssembly & {
   }
   verifyResolution: ExecutionDependencies['verifyResolution']
   onBackgroundError(error: unknown): void
+  environmentIds: string[]
   templateUrl?: URL
 }
 
@@ -154,10 +156,14 @@ export async function createTeamworkAssembly(options: TeamworkAssemblyOptions) {
     mcpScopes: mcpScopeRegistry, pluginGuards: pluginGuardRegistry,
     internal: noInternalCallbacks, templateUrl: options.templateUrl,
     authenticate: async request => requests.get(request) ?? fail('not_found', 'Task not found'),
-    async authorizeWorkspace(principal, workspaceId) {
-      const { rowCount } = await pool.query(
-        'SELECT 1 FROM workspaces WHERE id = $1 AND user_id = $2',
-        [workspaceId, principal.ownerId],
+    async authorizeWorkspace(principal, workspaceId, tx) {
+      if (tx && !(await admitWorkspace(tx, workspaceId))) return false
+      const { rowCount } = await (tx ?? pool).query(
+        `SELECT 1 FROM workspaces w JOIN workspace_placements p ON p.workspace_id=w.id
+          WHERE w.id=$1 AND w.user_id=$2 AND w.status='running'
+            AND p.desired_phase='running' AND p.spec->>'runtimeMode'='static'
+            AND p.environment_id=ANY($3::text[])`,
+        [workspaceId, principal.ownerId, options.environmentIds],
       )
       return rowCount === 1
     },
@@ -179,6 +185,7 @@ export async function createTeamworkAssembly(options: TeamworkAssemblyOptions) {
       return rows
     },
     async authorizeAssignees(tx, task, workspaceIds) {
+      for (const id of new Set(workspaceIds)) if (!(await admitWorkspace(tx, id))) return false
       const { rows } = await tx.query<{ id: string }>(
         `SELECT w.id FROM workspaces w
            JOIN workspace_placements p ON p.workspace_id=w.id
@@ -212,7 +219,7 @@ export async function createTeamworkAssembly(options: TeamworkAssemblyOptions) {
       if (!(await createManagedRuntimeTransport(placement).port.capabilities()).targeted_interrupt) return runtimeUnavailable()
       return { expected_runtime_instance_id: placement.instanceId }
     },
-    async runtimeStatus() {
+    async runtimeStatus(): ReturnType<Domain['runtimeStatus']> {
       const results = await Promise.allSettled((await runtime.list()).map(async placement => {
         const capabilities = await createManagedRuntimeTransport(placement).port.capabilities()
         const supportsExecution = capabilities.dispatch_deduplication && capabilities.execution_lookup
@@ -266,6 +273,17 @@ export async function createTeamworkAssembly(options: TeamworkAssemblyOptions) {
     }
     const principal: Principal = { ownerId: user.sub, actor: { id: user.sub, kind: role === 'admin' ? 'admin' : 'owner' } }
     const url = new URL(request.url)
+    if (request.method === 'GET' && url.pathname === '/api/teamwork/coordinators') {
+      if (request.headers.get(protocolHeader) !== '1') {
+        return Response.json({ code: 'protocol_mismatch' }, { status: 426 })
+      }
+      const { rows } = await pool.query(
+        `SELECT w.id, w.name FROM workspaces w JOIN workspace_placements p ON p.workspace_id=w.id
+          WHERE w.user_id=$1 AND w.status='running' AND p.desired_phase='running'
+            AND p.spec->>'runtimeMode'='static' AND p.environment_id=ANY($2::text[])
+          ORDER BY w.name,w.id`, [user.sub, options.environmentIds])
+      return Response.json(rows, { headers: { 'Cache-Control': 'no-store' } })
+    }
     const view = /^\/api\/teamwork\/([^/]+)\/sessions\/([^/]+)\/view$/.exec(url.pathname)
     if (request.method === 'GET' && view) {
       if (request.headers.get(protocolHeader) !== '1') {

@@ -13,6 +13,8 @@ CREATE TABLE teamwork_v3_tasks (
   started_at timestamptz, ended_at timestamptz
 );
 CREATE INDEX teamwork_v3_tasks_owner_status ON teamwork_v3_tasks(owner_id,status,id);
+CREATE INDEX teamwork_v3_active_coordinator ON teamwork_v3_tasks(coordinator_id)
+  WHERE status IN ('ready','in_progress','blocked','in_review');
 CREATE TABLE teamwork_v3_work_items (
   id text PRIMARY KEY, task_id text NOT NULL REFERENCES teamwork_v3_tasks(id),
   assignee_id text NOT NULL, title text NOT NULL, criteria jsonb NOT NULL, required boolean NOT NULL,
@@ -22,6 +24,7 @@ CREATE TABLE teamwork_v3_work_items (
   created_at timestamptz NOT NULL, updated_at timestamptz NOT NULL, UNIQUE(task_id,id)
 );
 CREATE INDEX teamwork_v3_items_assignee ON teamwork_v3_work_items(task_id,assignee_id);
+CREATE INDEX teamwork_v3_assignee_tasks ON teamwork_v3_work_items(assignee_id,task_id);
 CREATE TABLE teamwork_v3_runs (
   id text PRIMARY KEY, task_id text NOT NULL REFERENCES teamwork_v3_tasks(id), work_item_id text,
   attempt integer NOT NULL CHECK (attempt > 0), kind text NOT NULL,
