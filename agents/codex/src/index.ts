@@ -3,8 +3,10 @@ import { serve } from '@hono/node-server'
 import { AcpBridge } from '../../../internal/acp-adapter/acp-bridge.js'
 import { primeAcpMountNamespace } from '../../../internal/acp-adapter/managed-mount-namespace.js'
 import { managedRuntimeEnabled } from '../../../internal/acp-adapter/managed-security.js'
+import { loadConfigAtBoot } from '../../../internal/acp-adapter/boot.js'
 import { writePlatformPrompt } from '../../../internal/platform-prompt/src/index.js'
 import {
+  CP_URL,
   WORKSPACE_DIR,
   WORKSPACE_ID,
   applyProviderEnv,
@@ -38,13 +40,10 @@ process.on('unhandledRejection', (reason) => {
 
 // ── Load config from CP ──
 
-try {
-  if (await loadConfig()) {
-    console.log('[agent] Config loaded from CP')
-  }
-} catch (e) {
-  console.error('[agent] Failed to fetch config from CP:', e)
-}
+await loadConfigAtBoot(loadConfig, {
+  cpConfigured: Boolean(CP_URL && WORKSPACE_ID),
+  workspaceId: WORKSPACE_ID,
+})
 
 try {
   const { ok, failed } = await loadSkills()

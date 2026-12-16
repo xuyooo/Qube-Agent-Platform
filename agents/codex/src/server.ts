@@ -8,6 +8,7 @@ import {
   WORKSPACE_DIR,
   WORKSPACE_ID,
   cpAuthHeaders,
+  getMaxSteps,
   getSkillManager,
   hasMcpServers,
   loadAcpMcpServers,
@@ -40,6 +41,7 @@ const { app, injectWebSocket, setBridgeFactory, getLiveBridgeCount } = createAcp
   loadConfig,
   loadSkills,
   loadCredentials,
+  getMaxSteps,
   restartBridge: () => {
     if (!_restartBridge) throw new Error('restartBridge not set')
     return _restartBridge()
@@ -62,7 +64,7 @@ registerUsageRoutes(app, '/usage', {
 // The workspace's MCP hop: the CLI connects here so its configuration — which
 // it receives as argv, readable by anything in the container — names no
 // credential. The token is added on the way out to cp.
-registerMcpForwardRoutes(app, '/mcp', {
+registerMcpForwardRoutes(app, {
   cpUrl: CP_URL ?? '',
   authHeaders: cpAuthHeaders,
 })

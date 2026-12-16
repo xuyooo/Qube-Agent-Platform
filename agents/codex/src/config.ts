@@ -23,6 +23,7 @@ import { SkillManager } from '../../../internal/agent-skills/src/index.js'
 import { nodeFetch, nodeFs, nodeShell } from '../../../internal/agent-skills/src/node.js'
 import { renderPlatformSkillFiles } from '../../../internal/agent-skills/src/platform.js'
 import { writePlatformPrompt } from '../../../internal/platform-prompt/src/index.js'
+import { userMcpHeaders } from '../../../internal/types/mcp-forward.js'
 import { captureWorkspaceToken } from '../../../internal/types/workspace-token.js'
 import { applyModelProfile, userTables, userTopLevelKeys } from './codex-config.js'
 
@@ -175,6 +176,7 @@ export async function loadConfig(): Promise<boolean> {
     return false
   }
   const config = await resp.json()
+  _maxSteps = readMaxSteps(config.max_steps)
 
   if (config.user_display_name) {
     _userDisplayName = config.user_display_name
@@ -338,9 +340,29 @@ export async function loadConfig(): Promise<boolean> {
   }
 
   console.log(
-    `[agent] Config written: model=${config.model} provider=${config.provider_type} prompt=${prompt.length}chars catalog=${profile.catalogPath ? 'yes' : 'no'}`,
+    `[agent] Config written: model=${config.model} provider=${config.provider_type} prompt=${prompt.length}chars catalog=${profile.catalogPath ? 'yes' : 'no'} maxSteps=${_maxSteps}`,
   )
   return true
+}
+
+/**
+ * The step budget used when the workspace sets none. Codex has no budget of
+ * its own, so this matches the claude-code core's default.
+ */
+export const DEFAULT_MAX_STEPS = 100
+let _maxSteps = DEFAULT_MAX_STEPS
+
+// Guards a malformed config payload, not the operator's choice of number: a
+// workspace that asks for a big budget gets it.
+function readMaxSteps(raw: unknown): number {
+  if (typeof raw !== 'number' || !Number.isFinite(raw)) return DEFAULT_MAX_STEPS
+  const n = Math.floor(raw)
+  return n >= 1 ? n : DEFAULT_MAX_STEPS
+}
+
+/** The workspace's step budget, enforced per turn by the ACP adapter. */
+export function getMaxSteps(): number {
+  return _maxSteps
 }
 
 let _skillManager: SkillManager | null = null
@@ -557,23 +579,16 @@ export function loadAcpMcpServers(sessionToken?: string): McpServer[] {
     headers: Array.from(platformHeaders, ([name, value]) => ({ name, value })),
   })
 
-  // User-configured HTTP MCPs — go through cp proxy. Inject X-Session-Token
-  // so the proxy can translate it into X-Tos-Session-Id for upstream.
+  // User-configured HTTP MCPs; see userMcpHeaders for the session token.
   for (const [name, cfg] of Object.entries(_userMcpServers)) {
     if (name === 'tos-platform') continue
     if (!cfg.url) continue
-    const headers = new Map<string, string>()
-    if (cfg.headers) {
-      for (const [k, v] of Object.entries(cfg.headers)) {
-        if (typeof v === 'string') headers.set(k, v)
-      }
-    }
-    if (sessionToken) headers.set('X-Session-Token', sessionToken)
+    const headers = userMcpHeaders({ url: cfg.url, headers: cfg.headers }, sessionToken)
     servers.push({
       type: 'http',
       name,
       url: cfg.url,
-      headers: Array.from(headers, ([n, v]) => ({ name: n, value: v })),
+      headers: Object.entries(headers).map(([n, v]) => ({ name: n, value: v })),
     })
   }
 
