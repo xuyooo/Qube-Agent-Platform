@@ -16,6 +16,7 @@ export function createCapabilities(deps: {
     return CapabilitiesSchema.parse({
       protocol_major: settings.protocol_major,
       lifecycle: settings.lifecycle,
+      ...(principal.actor.kind === 'admin' ? { settings_version: settings.version } : {}),
       workerReady: runtime.workerReady,
       runtimes: runtime.runtimes,
       members: deps.members === true,

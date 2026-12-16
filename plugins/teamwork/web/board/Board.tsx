@@ -1,5 +1,6 @@
 import { type FormEvent, useMemo, useState } from 'react'
 import {
+  PluginSettingsSchema,
   type Priority,
   PrioritySchema,
   type TaskCommand,
@@ -8,8 +9,10 @@ import {
   type TaskSummary,
   type TeamworkClient,
 } from '../../contracts/index.js'
-import { TeamworkApiError } from '../api.js'
+import { TeamworkApiError, teamworkRequest } from '../api.js'
+import { useCapabilities } from '../capabilities.js'
 import { useBoard } from '../query.js'
+import { TaskFields, readDraft } from './TaskFields.js'
 
 export const statusTitles: Record<TaskStatus, string> = {
   backlog: '待规划',
@@ -48,17 +51,31 @@ export function TeamworkBoard({
     [search, coordinator, member, priority],
   )
   const data = useBoard(client, filters)
+  const [revision, setRevision] = useState(0)
+  const capabilities = useCapabilities(client, revision)
+  const inactive = capabilities && capabilities.lifecycle !== 'active'
+  async function enable(expected_version: number) {
+    setBusy('enable')
+    setFault(null)
+    try {
+      await teamworkRequest('/plugin/commands', PluginSettingsSchema.strip(), {
+        command: 'enable',
+        request_id: crypto.randomUUID(),
+        expected_version,
+      })
+      data.refresh()
+    } catch (error) {
+      setFault(error instanceof Error ? error.message : '启用失败')
+    } finally {
+      setRevision((v) => v + 1)
+      setBusy(null)
+    }
+  }
 
   async function create(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
-    const form = new FormData(event.currentTarget)
-    const title = String(form.get('title') ?? '').trim()
-    const coordinator_id = String(form.get('coordinator') ?? '').trim()
-    const acceptance = String(form.get('acceptance') ?? '')
-      .split('\n')
-      .map((item) => item.trim())
-      .filter(Boolean)
-    if (!title || !coordinator_id || !acceptance.length) {
+    const draft = readDraft(event.currentTarget)
+    if (!draft) {
       setFault('请填写标题、协调员和验收条件')
       return
     }
@@ -67,10 +84,7 @@ export function TeamworkBoard({
       setFault(null)
       const created = await client.create({
         request_id: crypto.randomUUID(),
-        title,
-        coordinator_id,
-        acceptance,
-        brief: String(form.get('brief') ?? '').trim(),
+        ...draft,
       })
       data.refresh()
       openTask(created.task.id)
@@ -180,6 +194,23 @@ export function TeamworkBoard({
           </dl>
         )}
       </header>
+      {inactive && (
+        <div className="tw-card" aria-live="polite">
+          <p>
+            {capabilities.lifecycle === 'draining' ? '正在停止接收新任务' : 'Teamwork 已停用'}
+            ，请联系管理员启用任务执行。
+          </p>
+          {capabilities.settings_version !== undefined && (
+            <button
+              type="button"
+              disabled={!!busy}
+              onClick={() => void enable(capabilities.settings_version!)}
+            >
+              启用任务执行
+            </button>
+          )}
+        </div>
+      )}
       <div className="tw-controls">
         <input
           aria-label="搜索任务"
@@ -211,28 +242,19 @@ export function TeamworkBoard({
             </option>
           ))}
         </select>
-        <button type="button" onClick={data.refresh}>
+        <button
+          type="button"
+          onClick={() => {
+            data.refresh()
+            setRevision((v) => v + 1)
+          }}
+        >
           刷新
         </button>
         <details className="tw-create">
           <summary>新建任务</summary>
           <form onSubmit={create}>
-            <label>
-              标题
-              <input name="title" required />
-            </label>
-            <label>
-              协调员 ID
-              <input name="coordinator" required />
-            </label>
-            <label>
-              说明
-              <textarea name="brief" />
-            </label>
-            <label>
-              验收条件
-              <textarea name="acceptance" required placeholder="每行一项" />
-            </label>
+            <TaskFields />
             <button type="submit" disabled={busy !== null}>
               创建
             </button>

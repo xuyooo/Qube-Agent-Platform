@@ -71,7 +71,10 @@ async function changePlugin(
     }
     const result = guard
       ? await guard.mutate({
-          principal: { id: c.get('user').sub, role: 'admin' },
+          principal: {
+            id: c.get('user').sub,
+            role: id === 'teamwork' && c.get('pluginPublisher') ? 'service' : 'admin',
+          },
           plugin_id: id,
           operation,
         }, mutation)

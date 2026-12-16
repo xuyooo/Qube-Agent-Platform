@@ -25,17 +25,20 @@ export function createPluginGuard(
   return {
     async mutate(raw, mutation) {
       const parsed = PluginGuardInputSchema.safeParse(raw)
-      if (
-        !parsed.success ||
-        parsed.data.plugin_id !== 'teamwork' ||
-        parsed.data.principal.role !== 'admin'
-      ) {
+      if (!parsed.success || parsed.data.plugin_id !== 'teamwork')
         return denied('not_found', 'Plugin not found')
-      }
       const input = parsed.data
+      // Only the Host's authenticated publisher may upload. It cannot change lifecycle.
+      const publishing =
+        input.principal.role === 'service' &&
+        input.principal.id === 'plugin-admin' &&
+        input.operation === 'upsert'
+      if (!publishing && input.principal.role !== 'admin')
+        return denied('not_found', 'Plugin not found')
       const actor = { id: input.principal.id, kind: 'admin' as const }
       try {
-        if (!(await deps.isAdministrator(actor))) return denied('not_found', 'Plugin not found')
+        if (!publishing && !(await deps.isAdministrator(actor)))
+          return denied('not_found', 'Plugin not found')
         return await repos.withTx(async (tx) => {
           const settings = await readSettings(repos, tx, true)
           const disabling = input.operation === 'disable' || input.operation === 'uninstall'

@@ -207,6 +207,7 @@ app.use('/*', async (c, next) => {
   ) {
     const headerToken = c.req.header('x-plugin-admin-token')
     if (headerToken && headerToken === process.env.PLUGIN_ADMIN_TOKEN) {
+      c.set('pluginPublisher', true)
       c.set('user', {
         sub: 'plugin-admin',
         username: 'plugin-admin',

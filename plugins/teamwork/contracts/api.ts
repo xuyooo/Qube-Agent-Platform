@@ -117,6 +117,7 @@ export const InputRecordSchema = z.strictObject({
 export const CapabilitiesSchema = z.strictObject({
   protocol_major: z.literal(1),
   lifecycle: LifecycleSchema,
+  settings_version: VersionSchema.optional(),
   workerReady: z.boolean(),
   members: z.boolean(),
   runtimes: z.array(
