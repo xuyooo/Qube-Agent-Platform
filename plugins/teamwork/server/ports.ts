@@ -155,6 +155,13 @@ export interface ResourceManager {
   probe(taskId: string): Promise<ResourceOutcome>
 }
 export interface AfsPort {
+  /** A verified snapshot only. Paths and seals are taken from the recorded manifest. */
+  readArtifact?(
+    input: AfsArtifactVerificationInput,
+    snapshotId: string,
+    artifactId: string,
+    offset: number,
+  ): Promise<Uint8Array>
   /** Read-only; unknown MUST preserve uncertain occupancy. No mutation retry. */
   verifyOperation(input: AfsOperation): Promise<AfsInvalidationOutcome>
   /** Fresh bytes + immutable snapshot evidence, never probe.digest or DB checksums alone. */

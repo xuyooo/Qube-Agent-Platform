@@ -21,35 +21,51 @@ export function reviews(s: Storage, afs: AfsPort) {
     resource: C.Resource,
     operation: C.AfsOperation,
   ): Promise<C.AfsArtifactVerificationInput> {
-    if (
-      !(
-        (task.control_intent === 'submit_review' &&
-          ['in_progress', 'blocked'].includes(task.status)) ||
-        (task.status === 'in_review' && task.control_intent === 'none')
-      ) ||
-      task.result_run_id !== submission.run_id ||
-      (await s.repos.activeRuns(tx, task.id)).length
-    )
-      fail('invalid_transition', 'Review is not current or execution has not stopped')
     const run = await s.repos.getRun(tx, submission.run_id)
     if (
       !run ||
       run.task_id !== task.id ||
-      run.kind !== 'coordinator' ||
-      run.work_item_id ||
       run.status !== 'succeeded' ||
-      !same(run.result, submission)
+      !same(run.result, submission) ||
+      (await s.repos.activeRuns(tx, task.id)).length
     )
-      fail('invalid_transition', 'Submission binding changed')
-    const history = await allPages((query) => s.repos.runs(tx, task.id, query))
-    if (history.some((other) => other.work_item_id === null && other.attempt > run.attempt))
-      fail('invalid_transition', 'Submission is from an older coordinator attempt')
-    const items = await allPages((query) => s.repos.workItems(tx, task.id, query))
-    if (
-      items.some((i) => i.required && i.status !== 'done') ||
-      task.acceptance.some((c) => !submission.criteria_evidence.some((e) => e.criterion === c))
-    )
-      fail('invalid_transition', 'Required work or review evidence is incomplete')
+      fail('invalid_transition', 'Submission binding changed or execution has not stopped')
+    if (run.kind === 'member') {
+      const item = run.work_item_id && (await s.repos.getWorkItem(tx, run.work_item_id))
+      if (
+        !item ||
+        item.task_id !== task.id ||
+        item.assignee_id !== resource.workspace_id ||
+        item.status !== 'submitted' ||
+        item.result_run_id !== run.id ||
+        !same(item.submission, submission) ||
+        !run.outcome_applied_at ||
+        task.control_intent !== 'none' ||
+        !['in_progress', 'blocked'].includes(task.status)
+      )
+        fail('invalid_transition', 'Member submission changed')
+    } else {
+      if (
+        run.work_item_id ||
+        resource.workspace_id !== task.coordinator_id ||
+        !(
+          (task.control_intent === 'submit_review' &&
+            ['in_progress', 'blocked'].includes(task.status)) ||
+          (task.status === 'in_review' && task.control_intent === 'none')
+        ) ||
+        task.result_run_id !== submission.run_id
+      )
+        fail('invalid_transition', 'Review is not current or execution has not stopped')
+      const history = await allPages((query) => s.repos.runs(tx, task.id, query))
+      if (history.some((other) => other.work_item_id === null && other.attempt > run.attempt))
+        fail('invalid_transition', 'Submission is from an older coordinator attempt')
+      const items = await allPages((query) => s.repos.workItems(tx, task.id, query))
+      if (
+        items.some((i) => i.required && i.status !== 'done') ||
+        task.acceptance.some((c) => !submission.criteria_evidence.some((e) => e.criterion === c))
+      )
+        fail('invalid_transition', 'Required work or review evidence is incomplete')
+    }
     const artifacts = (await allPages((query) => s.repos.artifacts(tx, task.id, query)))
       .filter((a) => submission.artifact_ids.includes(a.id))
       .sort((a, b) => a.id.localeCompare(b.id))
@@ -58,11 +74,11 @@ export function reviews(s: Storage, afs: AfsPort) {
       resource.external_id !== operation.external_id ||
       artifacts.some(
         (a) =>
-          a.work_item_id !== null ||
+          a.work_item_id !== run.work_item_id ||
           !a.path.startsWith(`${resourceRunPath(operation.path, run.id)}/`),
       )
     )
-      fail('invalid_transition', 'Artifact is outside the coordinator run directory')
+      fail('invalid_transition', 'Artifact is outside the submitted run directory')
     return result
   }
   const key = (op: C.AfsOperation) => `review:${op.op_id}`
@@ -125,6 +141,10 @@ export function reviews(s: Storage, afs: AfsPort) {
       const saved = await s.repos.getCommand(tx, scope(r.id), `snapshot:${value.operation.op_id}`)
       if (saved && !same(saved.response, binding)) return outcome(rows, 'blocked')
       await s.record(tx, r, `snapshot:${value.operation.op_id}`, binding)
+      if (value.artifacts.length)
+        await s.record(tx, r, `delivery:${value.submission.run_id}`, {
+          op_id: value.operation.op_id,
+        })
       await s.record(tx, r, `verification:${hash(JSON.stringify(proof))}`, proof)
       // Do not touch Task/version: T1 owns its accept CAS after this call returns.
       return outcome(rows, 'ready')

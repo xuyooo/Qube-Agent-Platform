@@ -2,8 +2,10 @@ import { ZodError } from 'zod'
 import * as C from '../contracts/index.js'
 import { CommandError, type Principal, authorize, fail } from './authz.js'
 import type { Commands } from './commands.js'
+import type { Deliveries } from './deliveries.js'
 
 export interface RouteDependencies {
+  deliveries?: Deliveries
   commands: Commands
   authenticate(request: Request): Promise<Principal>
   /** T6 supplies protocol/lifecycle and administrator command handlers. */
@@ -80,6 +82,15 @@ export function createRoutes(deps: RouteDependencies) {
         })
       const [id, action, question, respond] = segments
       if (!id) fail('not_found', 'Route not found')
+      if (
+        segments.length === 4 &&
+        action === 'artifacts' &&
+        question &&
+        respond === 'download' &&
+        method === 'GET' &&
+        deps.deliveries
+      )
+        return await deps.deliveries.download(principal, id, question)
       if (segments.length === 1 && method === 'GET')
         return json(await deps.commands.get(principal, id))
       if (segments.length === 2 && method === 'GET') {

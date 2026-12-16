@@ -5,7 +5,7 @@ import { TEAMWORK_MOUNT_ROOT, TeamworkMountNameSchema } from '../../../../intern
 import * as C from '../../../../plugins/teamwork/contracts/index.js'
 import type { AfsPort } from '../../../../plugins/teamwork/server/ports.js'
 import { createManagedRuntimeTransport } from '../execution/runtime-http'
-import { verifySnapshot } from './artifacts'
+import { decodeSnapshotFile, verifySnapshot } from './artifacts'
 import {
   decodeInvalidation, encodeOperation, objectState, operationState, providerIdentity, providerIdSchema,
   type AfsObjectKey,
@@ -210,6 +210,20 @@ export function createTeamworkAfs({ pool, transport, selectRuntime }: Options): 
       } catch {
         return { outcome: 'unknown', reason: 'unavailable' }
       }
+    },
+    async readArtifact(raw, snapshotId, artifactId, offset) {
+      const { operation, artifacts } = C.AfsArtifactVerificationInputSchema.parse(raw)
+      const artifact = artifacts.find(a => a.id === artifactId)
+      const bound = await readBinding(keyOf(operation))
+      if (!bound || !artifact || !Number.isSafeInteger(offset) || offset < 0 || offset > artifact.size_bytes)
+        throw new Error('Invalid snapshot request')
+      const response = await transport(bound, {
+        op, method: 'ReadSnapshot', providerId: bound.providerId,
+        input: { seal: encodeOperation(operation), path: artifact.path, offset: String(offset) },
+      }, Date.now() + 25_000)
+      const bytes = decodeSnapshotFile(response, operation, bound.providerId, snapshotId, artifact, offset)
+      if (typeof bytes === 'string') throw new Error('Managed snapshot validation failed: ' + bytes)
+      return bytes
     },
     async verifyArtifacts(raw) {
       const input = C.AfsArtifactVerificationInputSchema.safeParse(raw)

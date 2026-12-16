@@ -8,6 +8,7 @@ import type {
   TeamworkClient,
   WorkItem,
 } from '../../contracts/index.js'
+import { TaskFields, readDraft } from '../board/TaskFields.js'
 import { useCapabilities } from '../capabilities.js'
 import { WorkItemDetail, requestMemberRework } from './work-items/WorkItemDetail.js'
 
@@ -64,6 +65,27 @@ export function TeamworkDetail({
   const [fault, setFault] = useState<string | null>(null)
   const [stale, setStale] = useState(false)
   const [busy, setBusy] = useState(false)
+  const [note, setNote] = useState('')
+  const [submittedNote, setSubmittedNote] = useState(false)
+  async function addInput() {
+    if (!detail || !note.trim() || busy) return
+    setBusy(true)
+    setFault(null)
+    try {
+      await client.inputs(taskId, {
+        request_id: crypto.randomUUID(),
+        expected_version: detail.task.version,
+        text: note.trim(),
+      })
+      setNote('')
+      setSubmittedNote(true)
+    } catch (error) {
+      setFault(error instanceof Error ? error.message : '补充输入失败')
+    } finally {
+      setBusy(false)
+      refresh()
+    }
+  }
   const [revision, setRevision] = useState(0)
   const capabilities = useCapabilities(client, revision)
   const refresh = useCallback(() => setRevision((value) => value + 1), [])
@@ -208,6 +230,13 @@ export function TeamworkDetail({
             {item.size_bytes.toLocaleString()} 字节 · {item.media_type}
           </span>
           <code>{item.checksum}</code>
+          {(item.work_item_id ||
+            (detail?.current_submission?.artifact_ids.includes(item.id) &&
+              ['in_review', 'done'].includes(detail.task.status))) && (
+            <button type="button" disabled={busy} onClick={() => void download(item.id, item.path)}>
+              下载交付物
+            </button>
+          )}
         </>
       )
     }
@@ -270,6 +299,30 @@ export function TeamworkDetail({
     }
   }, [nav.tab, nav.session, taskId, readSession])
 
+  async function download(id: string, path: string) {
+    if (busy) return
+    setBusy(true)
+    setFault(null)
+    try {
+      const response = await fetch(
+        `/api/teamwork/${encodeURIComponent(taskId)}/artifacts/${encodeURIComponent(id)}/download`,
+        { headers: { 'X-Teamwork-Protocol': '1' }, credentials: 'same-origin' },
+      )
+      if (!response.ok)
+        throw new Error(response.status === 404 ? '该文件未封存或提交已变更' : '暂时无法下载交付物')
+      const url = URL.createObjectURL(await response.blob())
+      const link = document.createElement('a')
+      link.href = url
+      link.download = path.split('/').pop() || 'artifact'
+      link.click()
+      setTimeout(() => URL.revokeObjectURL(url), 1000)
+    } catch (error) {
+      setFault(error instanceof Error ? error.message : '下载失败')
+    } finally {
+      setBusy(false)
+    }
+  }
+
   async function submitCommand(
     make: (envelope: { request_id: string; expected_version: number }) => TaskCommand,
   ) {
@@ -322,6 +375,55 @@ export function TeamworkDetail({
       {nav.tab === 'overview' && detail && (
         <div className="tw-overview">
           <p>{detail.task.brief}</p>
+          {detail.allowed_commands.includes('update_draft') && (
+            <details className="tw-create" key={detail.task.version}>
+              <summary>编辑草稿</summary>
+              <form
+                onSubmit={(e) => {
+                  e.preventDefault()
+                  const draft = readDraft(e.currentTarget)
+                  if (!draft) return setFault('请填写标题、协调员和验收条件')
+                  void submitCommand((envelope) => ({
+                    ...envelope,
+                    command: 'update_draft',
+                    draft,
+                  }))
+                }}
+              >
+                <TaskFields task={detail.task} />
+                <button type="submit" disabled={busy}>
+                  保存草稿
+                </button>
+              </form>
+            </details>
+          )}
+          {['ready', 'in_progress', 'blocked'].includes(detail.task.status) &&
+            ['none', 'pause'].includes(detail.task.control_intent) && (
+              <form
+                className="tw-note"
+                onSubmit={(e) => {
+                  e.preventDefault()
+                  void addInput()
+                }}
+              >
+                <label>
+                  补充要求
+                  <textarea
+                    required
+                    disabled={busy}
+                    value={note}
+                    onChange={(e) => {
+                      setNote(e.target.value)
+                      setSubmittedNote(false)
+                    }}
+                  />
+                </label>
+                <button type="submit" disabled={busy || !note.trim()}>
+                  发送给协调员
+                </button>
+                {submittedNote && <output>已保存，协调员将在后续执行时读取</output>}
+              </form>
+            )}
           <h2>验收条件</h2>
           <ul>
             {detail.task.acceptance.map((criterion, index) => (
@@ -331,7 +433,7 @@ export function TeamworkDetail({
           </ul>
           {detail.task.blocked_reason && <p>{detail.task.blocked_reason.message}</p>}
           <div className="tw-card-actions">
-            {(['pause', 'resume', 'cancel'] as const)
+            {(['start', 'pause', 'resume', 'cancel'] as const)
               .filter((action) => detail.allowed_commands.includes(action))
               .map((action) => (
                 <button
@@ -343,7 +445,7 @@ export function TeamworkDetail({
                       void submitCommand((envelope) => ({ ...envelope, command: action }))
                   }}
                 >
-                  {{ pause: '暂停', resume: '恢复', cancel: '取消' }[action]}
+                  {{ start: '开始', pause: '暂停', resume: '恢复', cancel: '取消' }[action]}
                 </button>
               ))}
           </div>

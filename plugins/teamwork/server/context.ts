@@ -36,9 +36,16 @@ async function render(
     (other) => !item || other.id === item.id || item.dependency_ids.includes(other.id),
   )
   const inputs = run.kind === 'coordinator' ? await repos.pendingInputs(tx, task.id) : []
-  const artifacts = (await allPages((q) => repos.artifacts(tx, task.id, q))).filter(
-    (a) => a.run_id === run.id && a.work_item_id === run.work_item_id,
+  const files = await allPages((q) => repos.artifacts(tx, task.id, q))
+  const submitted = new Set(
+    work_items
+      .filter(
+        (i) => i.id !== item?.id && (i.status === 'done' || (!item && i.status === 'submitted')),
+      )
+      .flatMap((i) => i.submission?.artifact_ids ?? []),
   )
+  const available_artifacts = files.filter((a) => submitted.has(a.id))
+  const artifacts = files.filter((a) => a.run_id === run.id && a.work_item_id === run.work_item_id)
   const root = resourceRoot(task.owner_id, task.id)
   const output_path = resourceRunPath(root, run.id)
   const resource = resources[0]
@@ -67,6 +74,7 @@ async function render(
     output_path,
     input_path: root,
     artifacts,
+    available_artifacts,
     manifest_resource: operation,
     manifest_protocol:
       'UTF-8 JSON without whitespace: ["teamwork-artifacts-v1",[owner_id,task_id,resource_id,workspace_id,external_id,path],[run_id,submitted_at,summary,criteria_evidence.map(e=>[e.criterion,e.evidence])],artifacts sorted by ASCII path mapped to [id,task_id,run_id,work_item_id,path,checksum,size_bytes,media_type,created_at]]. Digest is sha256:<lowercase hex>. Seal op_id/attempt are excluded.',

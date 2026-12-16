@@ -51,6 +51,7 @@ export const BlockedReasonSchema = z.strictObject({
     'execution_failed',
     'review_failed',
     'permission_revoked',
+    'member_unavailable',
   ]),
   message: z.string().min(1),
   run_id: IdSchema.nullable(),

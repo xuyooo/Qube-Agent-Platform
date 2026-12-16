@@ -13,6 +13,7 @@ import { authorize } from './authz.js'
 import { createCapabilities } from './capabilities.js'
 import { type CommandDependencies, type Commands, createCommands } from './commands.js'
 import { createQueue, createRepos } from './db/index.js'
+import { createDeliveries } from './deliveries.js'
 import { type InternalRouteDependencies, createInternalRoutes } from './internal-routes.js'
 import { type LifecycleDependencies, createLifecycleGuard } from './lifecycle.js'
 import { createPluginCommands } from './plugin-commands.js'
@@ -125,13 +126,16 @@ export async function registerTeamwork<TServer extends TeamworkToolServer>(
         authorizeAssignees: deps.authorizeAssignees,
       })
     : undefined
+  const deliveries = createDeliveries(repos, deps.afs)
   const scope: McpScopeRegistration<TServer> = createTeamworkScope({
     repos,
     commands: agentCommands,
+    deliveries,
     members,
     listAssignees: deps.listAssignees,
   })
   const routes = createRoutes({
+    deliveries,
     commands,
     authenticate: deps.authenticate,
     capabilities: createCapabilities({

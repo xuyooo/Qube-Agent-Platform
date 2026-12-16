@@ -3,6 +3,7 @@ import * as C from '../../contracts/index.js'
 import { fail } from '../authz.js'
 import type { Clock, LifecycleGuard, Repos, RunLifecycle } from '../ports.js'
 import type { WorkspaceResources } from '../resources/member.js'
+import { scope } from '../resources/storage.js'
 import { allPages } from '../state-machine.js'
 import { isMemberPlanFrozen } from '../tools-members.js'
 import { latestCoordinator, terminalRun } from './decision.js'
@@ -168,6 +169,7 @@ export function createMemberReconciler(deps: Dependencies) {
       if (remaining <= 0) break
       if (
         item.status === 'ready' &&
+        item.blocked_reason?.code !== 'member_unavailable' &&
         !workspaces.has(item.assignee_id) &&
         item.dependency_ids.every((id) => byId.get(id)?.status === 'done')
       ) {
@@ -179,19 +181,11 @@ export function createMemberReconciler(deps: Dependencies) {
     return candidates
   }
 
-  async function prepareTask(tx: C.Tx, task: C.Task): Promise<C.Task | null> {
-    if (!task.blocked_reason && task.status !== 'blocked') return task
-    if (
-      task.blocked_reason &&
-      !['execution_unknown', 'execution_failed', 'waiting_resource'].includes(
-        task.blocked_reason.code,
-      )
-    )
-      return null
+  async function setMemberState(tx: C.Tx, task: C.Task, reason: C.Task['blocked_reason']) {
     const next: C.Task = {
       ...task,
-      status: 'in_progress',
-      blocked_reason: null,
+      status: reason ? 'blocked' : 'in_progress',
+      blocked_reason: reason,
       next_run_at: null,
       version: task.version + 1,
       updated_at: now(),
@@ -206,6 +200,55 @@ export function createMemberReconciler(deps: Dependencies) {
       created_at: next.updated_at,
     })
     return next
+  }
+
+  // Preserve the frozen assignment. Re-check on each sweep without marking a
+  // temporary outage as a failed submission or waking the coordinator repeatedly.
+  async function checkMembers(tx: C.Tx, state: Snapshot) {
+    const unavailable = new Map<string, boolean>()
+    for (const item of state.items) {
+      if (item.status !== 'ready') continue
+      const id = item.assignee_id
+      if (!unavailable.has(id))
+        unavailable.set(id, !(await authorizeAssignees(tx, state.task, [id])))
+      const denied = unavailable.get(id)
+      if (denied && item.blocked_reason?.code !== 'member_unavailable') {
+        const reason = {
+          code: 'member_unavailable' as const,
+          message: `成员工作区 ${id} 未运行、已转移或不在当前环境。恢复后自动继续，也可取消任务。`,
+          run_id: null,
+          resource_id: null,
+        }
+        Object.assign(item, await updateItem(tx, state.task, item, { blocked_reason: reason }))
+      } else if (!denied && item.blocked_reason?.code === 'member_unavailable') {
+        Object.assign(item, await updateItem(tx, state.task, item, { blocked_reason: null }))
+      }
+    }
+    const reason = state.items.find(
+      (i) => i.required && i.blocked_reason?.code === 'member_unavailable',
+    )?.blocked_reason
+    const task = state.task
+    if (task.blocked_reason?.code === 'member_unavailable' && !reason)
+      await setMemberState(tx, task, null)
+    else if (
+      reason &&
+      state.runs.every(terminalRun) &&
+      !eligible(state).length &&
+      (!task.blocked_reason || task.blocked_reason.code === 'member_unavailable') &&
+      task.blocked_reason?.message !== reason.message
+    )
+      await setMemberState(tx, task, reason)
+  }
+  async function prepareTask(tx: C.Tx, task: C.Task): Promise<C.Task | null> {
+    if (!task.blocked_reason && task.status !== 'blocked') return task
+    if (
+      task.blocked_reason &&
+      !['execution_unknown', 'execution_failed', 'waiting_resource', 'member_unavailable'].includes(
+        task.blocked_reason.code,
+      )
+    )
+      return null
+    return setMemberState(tx, task, null)
   }
 
   async function claim(tx: C.Tx, state: Snapshot, item: C.WorkItem | null) {
@@ -281,11 +324,62 @@ export function createMemberReconciler(deps: Dependencies) {
     const initial = await repos.withTx(async (tx) => {
       const state = await snapshot(tx, taskId)
       if (!state) return null
+      await checkMembers(tx, state)
       await settleDependencies(tx, state)
       return snapshot(tx, taskId)
     })
     if (!initial) return false
 
+    // A workspace can be reused. Freeze each submitted run before another
+    // writer starts, then keep the snapshot reference across mount restores.
+    for (const item of initial.items) {
+      if (item.status !== 'submitted' || !item.submission?.artifact_ids.length) continue
+      const submission = item.submission
+      const saved = await repos.withTx(async (tx) => {
+        const row = (await repos.resources(tx, taskId)).find(
+          (r) => r.workspace_id === item.assignee_id && !r.replaced_by && r.state !== 'orphan',
+        )
+        return row && (await repos.getCommand(tx, scope(row.id), `delivery:${submission.run_id}`))
+      })
+      if (saved) continue
+      if (initial.runs.some((r) => !terminalRun(r))) return true
+      const result = await resourcesFor(item.assignee_id).seal({
+        task_id: taskId,
+        submission,
+        actor: { kind: 'owner', id: ownerId },
+      })
+      if (result.state !== 'ready') {
+        if (result.state === 'blocked' && result.resources.some((r) => r.state === 'sealed')) {
+          await repos.withTx(async (tx) => {
+            const current = await snapshot(tx, taskId)
+            const live = current?.items.find((i) => i.id === item.id)
+            if (current && live?.status === 'submitted' && live.result_run_id === submission.run_id)
+              await updateItem(tx, current.task, live, {
+                status: 'blocked',
+                blocked_reason: {
+                  code: 'execution_failed',
+                  message: '成员交付文件未通过封存校验，请返工后重新提交',
+                  run_id: submission.run_id,
+                  resource_id: null,
+                },
+              })
+          })
+        }
+        return true
+      }
+    }
+    // A coordinator may also have run a member item on its own workspace.
+    const coordinatorMount = await repos.withTx(async (tx) =>
+      (await repos.resources(tx, taskId)).find(
+        (r) =>
+          r.workspace_id === initial.task.coordinator_id && r.state === 'sealed' && !r.replaced_by,
+      ),
+    )
+    if (
+      coordinatorMount &&
+      (await resourcesFor(initial.task.coordinator_id).restore(taskId)).state !== 'ready'
+    )
+      return true
     for (const candidate of eligible(initial)) {
       const allowed = await repos.withTx(async (tx) => {
         const state = await snapshot(tx, taskId)
@@ -298,7 +392,7 @@ export function createMemberReconciler(deps: Dependencies) {
       if (!allowed) continue
       const manager = resourcesFor(candidate.assignee_id)
       let resource = await manager.prepare(taskId)
-      if (resource.resources.some((row) => row.state === 'released'))
+      if (resource.resources.some((row) => row.state === 'released' || row.state === 'sealed'))
         resource = await manager.restore(taskId)
       if (resource.state !== 'ready') continue
       await repos.withTx(async (tx) => {

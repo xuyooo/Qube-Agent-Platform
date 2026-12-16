@@ -6,6 +6,7 @@ import { FakeClock } from '../../test/fakes/clock.js'
 import { FakeLifecycleGuard, FakeRunLifecycle } from '../../test/fakes/collaborators.js'
 import { deferred } from '../../test/fakes/control.js'
 import { runFixture, taskFixture } from '../../test/mocks/fixtures.js'
+import { createDeliveries } from '../deliveries.js'
 import type { QueuePort, Repos } from '../ports.js'
 import { createStateMachine } from '../state-machine.js'
 import { createResourceManager, resourceRoot, resourceRunPath } from './index.js'
@@ -296,6 +297,23 @@ export function resourceContract(
       expect((await manager.verify(f.input)).state).toBe('ready')
       expect(afs.executeScript.calls).toHaveLength(calls)
       expect(afs.artifactReadScript.calls).toHaveLength(3)
+    })
+    it('serves only the current verified final file through review and acceptance', async () => {
+      const f = await submission()
+      certify(f.value, f.artifact)
+      const readArtifact = vi.fn(async () => Buffer.from('result'))
+      const service = createDeliveries(repos, Object.assign(afs, { readArtifact }))
+      const download = () =>
+        service.download({ ownerId: owner.id, actor: owner }, 'task-1', f.artifact.id)
+      await expect(download()).rejects.toMatchObject({ body: { status: 404 } })
+      expect((await manager.seal(f.input)).state).toBe('ready')
+      await task({ status: 'in_review', control_intent: 'none' })
+      expect(await (await download()).text()).toBe('result')
+      await task({ status: 'done' })
+      expect(await (await download()).text()).toBe('result')
+      await task({ status: 'blocked', result_run_id: null })
+      await expect(download()).rejects.toMatchObject({ body: { status: 404 } })
+      expect(readArtifact).toHaveBeenCalledTimes(2)
     })
     it('current ro and matching probe.digest without a snapshot are insufficient', async () => {
       const f = await submission()

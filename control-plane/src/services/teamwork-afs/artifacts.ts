@@ -9,6 +9,20 @@ const snapshotChunk = providerIdentity.extend({
 })
 const chunkSize = 512 * 1024
 
+export function decodeSnapshotFile(
+  raw: unknown, operation: C.AfsOperation, providerId: string, snapshotId: string,
+  artifact: C.Artifact, offset: number,
+): Uint8Array | 'binding_mismatch' | 'content_changed' {
+  const chunk = snapshotChunk.parse(raw)
+  if (chunk.provider_id !== providerId || chunk.snapshot_id !== snapshotId ||
+      !matchesOperation(chunk.seal, operation)) return 'binding_mismatch'
+  const bytes = Buffer.from(chunk.data, 'base64')
+  if (!Number.isSafeInteger(offset) || offset < 0 || offset > artifact.size_bytes ||
+      Number(chunk.size) !== artifact.size_bytes || bytes.toString('base64') !== chunk.data ||
+      bytes.length !== Math.min(chunkSize, artifact.size_bytes - offset)) return 'content_changed'
+  return bytes
+}
+
 export async function verifySnapshot(
   input: C.AfsArtifactVerificationInput,
   providerId: string,
@@ -25,16 +39,10 @@ export async function verifySnapshot(
     const hash = createHash('sha256')
     let offset = 0
     do {
-      const chunk = snapshotChunk.parse(await read(artifact.path, offset))
-      if (
-        chunk.provider_id !== providerId || chunk.snapshot_id !== metadata.snapshot_id ||
-        !matchesOperation(chunk.seal, operation)
-      ) return { outcome: 'unknown', reason: 'binding_mismatch' }
-      const bytes = Buffer.from(chunk.data, 'base64')
-      if (
-        Number(chunk.size) !== artifact.size_bytes || bytes.toString('base64') !== chunk.data ||
-        bytes.length !== Math.min(chunkSize, artifact.size_bytes - offset)
-      ) return { outcome: 'unknown', reason: 'content_changed' }
+      const bytes = decodeSnapshotFile(
+        await read(artifact.path, offset), operation, providerId, metadata.snapshot_id, artifact, offset,
+      )
+      if (typeof bytes === 'string') return { outcome: 'unknown', reason: bytes }
       hash.update(bytes)
       offset += bytes.length
     } while (offset < artifact.size_bytes)

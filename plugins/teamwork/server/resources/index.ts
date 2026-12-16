@@ -41,7 +41,11 @@ export function createResourceManager(deps: ResourceDependencies): ResourceManag
       )
     if (settings.lifecycle === 'disabled') return false
     if (action === 'seal')
-      return t.control_intent === 'submit_review' && ['in_progress', 'blocked'].includes(t.status)
+      return (
+        ['in_progress', 'blocked'].includes(t.status) &&
+        (t.control_intent === 'submit_review' ||
+          (deps.workspaceId !== undefined && t.control_intent === 'none'))
+      )
     return t.control_intent === 'none' && ['ready', 'in_progress', 'blocked'].includes(t.status)
   }
   async function read(id: string) {

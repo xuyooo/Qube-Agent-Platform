@@ -699,6 +699,30 @@ export function lifecycleContract(
         expect(execution.acceptedCount).toBe(1)
       },
     )
+    it.each([
+      ['member-1', 1],
+      ['workspace-1', 0],
+    ] as const)('sealed mount on %s admits only other workspaces', async (workspace_id, count) => {
+      const { resourceFixture } = await import('../../test/mocks/fixtures.js')
+      await repos.withTx((tx) =>
+        repos.insertResource(
+          tx,
+          resourceFixture({
+            type: 'mount',
+            workspace_id,
+            state: 'sealed',
+            operation: 'seal',
+            observed_mode: 'read_only',
+            external_id: 'sealed-volume',
+            op_id: 'seal-1',
+            op_attempt: 1,
+          }),
+        ),
+      )
+      await claim()
+      await runs.dispatch('run-1')
+      expect(execution.acceptedCount).toBe(count)
+    })
     it('resolved resources are still ineligible for a turn', async () => {
       const { resourceFixture } = await import('../../test/mocks/fixtures.js')
       await repos.withTx((tx) => repos.insertResource(tx, resourceFixture({ state: 'resolved' })))

@@ -1,6 +1,7 @@
 import { McpSessionContextSchema } from '../../../internal/types/plugin-extensions.js'
 import { CommandError, agentTask } from './authz.js'
 import type { ListAssignees } from './context.js'
+import { type Deliveries, readFileInput } from './deliveries.js'
 import type { AgentCommands, McpScopeRegistration, McpSessionContext, Repos } from './ports.js'
 import { type createMemberTools, registerMemberPlanningTools } from './tools-members.js'
 import { type TeamworkToolServer, registerTeamworkTools } from './tools.js'
@@ -9,10 +10,12 @@ export function createTeamworkScope({
   repos,
   commands,
   members,
+  deliveries,
   listAssignees,
 }: {
   repos: Repos
   commands: AgentCommands
+  deliveries?: Deliveries
   members?: ReturnType<typeof createMemberTools>
   listAssignees?: ListAssignees
 }): McpScopeRegistration<TeamworkToolServer> {
@@ -54,6 +57,20 @@ export function createTeamworkScope({
       const role = await roleFor(context)
       if (!role) throw new Error('Authenticated Teamwork turn required')
       registerTeamworkTools(server, { repos, commands, context, listAssignees }, role)
+      if (deliveries)
+        server.registerTool(
+          'read_artifact',
+          {
+            description:
+              'Read a verified file from a current member submission or an accepted direct dependency. Use next_offset for subsequent base64 chunks.',
+            inputSchema: readFileInput.shape,
+          },
+          async (raw) => ({
+            content: [
+              { type: 'text', text: JSON.stringify(await deliveries.forAgent(context, raw)) },
+            ],
+          }),
+        )
       if (role === 'coordinator' && members) registerMemberPlanningTools(server, context, members)
     },
   }

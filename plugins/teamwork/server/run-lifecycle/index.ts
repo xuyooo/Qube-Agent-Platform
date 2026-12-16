@@ -616,7 +616,27 @@ export function createRunLifecycle(deps: RunDependencies): RunLifecycle {
       )
         return 'observe' as const
       const resources = await repos.resources(tx, task.id)
-      if (resources.some((r) => !r.replaced_by && r.state !== 'orphan' && r.state !== 'ready'))
+      // A verified member mount is intentionally read-only during summary.
+      // It cannot authorize a writer on that same workspace.
+      const target = await workspace(tx, task, run)
+      if (
+        resources.some(
+          (r) =>
+            !r.replaced_by &&
+            r.state !== 'orphan' &&
+            r.state !== 'ready' &&
+            !(
+              r.type === 'mount' &&
+              r.workspace_id &&
+              r.workspace_id !== target &&
+              r.state === 'sealed' &&
+              r.operation === 'seal' &&
+              r.observed_mode === 'read_only' &&
+              r.external_id &&
+              r.op_id
+            ),
+        )
+      )
         return 'observe' as const
       if (!run.execution_id || !run.session_id || run.execution_id !== state.run.execution_id)
         fail('invalid_transition', 'Prepared binding changed')
