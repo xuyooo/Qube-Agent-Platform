@@ -25,12 +25,13 @@ import {
   loadRuntimeConfig,
 } from './config.js'
 import { jinaServer } from './web-tools.js'
+import { isManagedSession } from './managed-sessions.js'
 
 // SDK >=0.2.113 spawns a native binary from a per-platform optional dep.
 // Auto-discovery in 0.2.116+ wrongly prefers the musl variant on Debian glibc
 // (anthropics/claude-agent-sdk-typescript#296, #306), so we resolve the path
 // ourselves and pin it via options.pathToClaudeCodeExecutable.
-const claudeCodeExecutable: string | undefined = (() => {
+export const claudeCodeExecutable: string | undefined = (() => {
   const platform = process.platform
   const arch = process.arch
   const variants: string[] = []
@@ -79,6 +80,7 @@ interface ActiveTurn {
   done: Promise<void>
 }
 const activeControllers = new Map<string, ActiveTurn>()
+export const hasOrdinaryTurn = (sessionId: string) => activeControllers.has(sessionId)
 
 // How long a superseding turn waits for the previous one to unwind before
 // starting anyway. A wedged consumer must not block new user messages forever.
@@ -137,6 +139,7 @@ export function getPendingQuestion(
 }
 
 export function interruptSession(sessionId: string): boolean {
+  if (isManagedSession(sessionId)) return false
   console.log(
     `[agent] interruptSession called session=${sessionId} active=${activeControllers.has(sessionId)}`,
   )
@@ -173,6 +176,7 @@ export async function chat(
   callbacks: StreamCallbacks,
   images?: ChatImageAttachment[],
 ): Promise<ChatResult> {
+  if (sessionId && isManagedSession(sessionId)) throw new Error('Managed Session requires execution identity')
   const rc = loadRuntimeConfig()
   const model = rc?.model || process.env.ANTHROPIC_MODEL
   if (rc) {
@@ -209,6 +213,7 @@ export async function chat(
   }
 
   // Register for interruption (use existing sessionId or a unique temporary key)
+  if (sessionId && isManagedSession(sessionId)) throw new Error('Managed Session requires execution identity')
   const queryKey = sessionId || `pending-${crypto.randomUUID()}`
   let doneResolve!: () => void
   const activeTurn: ActiveTurn = {

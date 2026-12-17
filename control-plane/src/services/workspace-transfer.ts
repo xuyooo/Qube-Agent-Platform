@@ -121,6 +121,15 @@ export async function executeTransfer(args: {
     const client = await pool.connect()
     try {
       await client.query('BEGIN')
+      const { rows: [teamwork] } = await client.query<{ occupied: boolean }>(
+        `SELECT EXISTS (
+           SELECT 1 FROM teamwork_v3_tasks WHERE coordinator_id=$1 AND status NOT IN ('done','cancelled')
+           UNION ALL
+           SELECT 1 FROM teamwork_v3_resources WHERE workspace_id=$1 AND state NOT IN ('released','orphan')
+         ) AS occupied`,
+        [workspace.id],
+      )
+      if (teamwork?.occupied) throw new TransferRejected('Release Teamwork resources before transferring this workspace')
       await rewriteReferences(client, {
         workspace,
         from,
@@ -392,21 +401,6 @@ async function rewriteReferences(
         AND ((s.owner_workspace_id = $1 AND m.workspace_id <> $1)
           OR (m.workspace_id = $1 AND s.owner_workspace_id <> $1))`,
     [ws],
-  )
-
-  // Teamwork: tasks this workspace coordinates go with it, without the
-  // sender's other workspaces; its seats in other tasks are given up.
-  await client.query(
-    `DELETE FROM teamwork_participants p
-      USING teamwork_tasks t
-      WHERE t.id = p.task_id
-        AND ((t.coordinator_workspace_id = $1 AND p.workspace_id <> $1)
-          OR (p.workspace_id = $1 AND t.coordinator_workspace_id <> $1))`,
-    [ws],
-  )
-  await client.query(
-    'UPDATE teamwork_tasks SET owner_user_id = $2, updated_at = now() WHERE coordinator_workspace_id = $1',
-    [ws, ctx.to.id],
   )
 
   // The sender's per-user links to the workspace.

@@ -8,8 +8,7 @@ import { getWorkspace } from '../../services/db/workspaces'
 
 /**
  * Chat entry point — mounts `POST /api/workspaces/:id/chat`. Mode selection
- * and the three response shapes live in `dispatchChatTurn`, shared with the
- * teamwork coordinator chat route.
+ * and the three response shapes live in `dispatchChatTurn`.
  */
 const chat = new OpenAPIHono<AppEnv>({
   defaultHook: (result, c) => {

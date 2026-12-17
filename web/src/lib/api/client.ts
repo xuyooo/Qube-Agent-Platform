@@ -53,10 +53,6 @@ import type {
   ApiTeamInvite,
   ApiTeamInvitePreview,
   ApiTeamMember,
-  ApiTeamworkParticipant,
-  ApiTeamworkRosterCandidate,
-  ApiTeamworkSession,
-  ApiTeamworkTask,
   ApiTemplate,
   ApiTemplateGrant,
   ApiTemplateVersion,
@@ -98,7 +94,6 @@ import type {
   SkillVisibility,
   Tag,
   TeamRole,
-  TeamworkSessionRole,
   TemplateGrant,
   TemplateVisibility,
   TransferCopySelection,
@@ -1306,90 +1301,6 @@ class ApiClient {
       `/teams/${encodeURIComponent(teamId)}/invites/${encodeURIComponent(token)}`,
       { method: 'DELETE' },
     )
-  }
-
-  // Teamwork
-  async listTeamworkTasks(): Promise<ApiTeamworkTask[]> {
-    return this.request<ApiTeamworkTask[]>('/teamwork')
-  }
-
-  async listTeamworkRosterCandidates(): Promise<ApiTeamworkRosterCandidate[]> {
-    return this.request<ApiTeamworkRosterCandidate[]>('/teamwork/roster-candidates')
-  }
-
-  async createTeamworkTask(data: {
-    name: string
-    brief?: string
-    coordinator_workspace_id: string
-  }): Promise<ApiTeamworkTask> {
-    return this.request<ApiTeamworkTask>('/teamwork', {
-      method: 'POST',
-      body: JSON.stringify(data),
-    })
-  }
-
-  async getTeamworkTask(id: string): Promise<ApiTeamworkTask> {
-    return this.request<ApiTeamworkTask>(`/teamwork/${encodeURIComponent(id)}`)
-  }
-
-  async updateTeamworkTask(
-    id: string,
-    data: Partial<{ name: string; brief: string | null }>,
-  ): Promise<ApiTeamworkTask> {
-    return this.request<ApiTeamworkTask>(`/teamwork/${encodeURIComponent(id)}`, {
-      method: 'PATCH',
-      body: JSON.stringify(data),
-    })
-  }
-
-  async deleteTeamworkTask(id: string): Promise<{ success: boolean }> {
-    return this.request<{ success: boolean }>(`/teamwork/${encodeURIComponent(id)}`, {
-      method: 'DELETE',
-    })
-  }
-
-  async listTeamworkParticipants(taskId: string): Promise<ApiTeamworkParticipant[]> {
-    return this.request<ApiTeamworkParticipant[]>(
-      `/teamwork/${encodeURIComponent(taskId)}/participants`,
-    )
-  }
-
-  async addTeamworkParticipant(
-    taskId: string,
-    workspaceId: string,
-  ): Promise<ApiTeamworkParticipant> {
-    return this.request<ApiTeamworkParticipant>(
-      `/teamwork/${encodeURIComponent(taskId)}/participants`,
-      { method: 'POST', body: JSON.stringify({ workspace_id: workspaceId }) },
-    )
-  }
-
-  async removeTeamworkParticipant(
-    taskId: string,
-    workspaceId: string,
-  ): Promise<{ success: boolean }> {
-    return this.request<{ success: boolean }>(
-      `/teamwork/${encodeURIComponent(taskId)}/participants/${encodeURIComponent(workspaceId)}`,
-      { method: 'DELETE' },
-    )
-  }
-
-  async listTeamworkSessions(taskId: string): Promise<ApiTeamworkSession[]> {
-    return this.request<ApiTeamworkSession[]>(`/teamwork/${encodeURIComponent(taskId)}/sessions`)
-  }
-
-  async registerTeamworkSession(
-    taskId: string,
-    data: {
-      session_id: string
-      role?: TeamworkSessionRole
-      parent_session_id?: string | null
-    },
-  ): Promise<ApiTeamworkSession> {
-    return this.request<ApiTeamworkSession>(`/teamwork/${encodeURIComponent(taskId)}/sessions`, {
-      method: 'POST',
-      body: JSON.stringify(data),
-    })
   }
 
   // Invites (accept / preview by anyone with the link)

@@ -317,20 +317,6 @@ export async function planTransfer(
   )
   for (const s of afs) items.push(item('afs_share', 'remove', s))
 
-  // Teamwork. A task this workspace coordinates is its work and moves with it
-  // (minus the sender's other workspaces); membership in the sender's other
-  // tasks ends.
-  const { rows: tasks } = await pool.query(
-    `SELECT t.id, t.name, (t.coordinator_workspace_id = $1) AS coordinated
-       FROM teamwork_tasks t
-      WHERE t.coordinator_workspace_id = $1
-         OR t.id IN (SELECT task_id FROM teamwork_participants WHERE workspace_id = $1)`,
-    [ws],
-  )
-  for (const t of tasks) {
-    items.push(item('teamwork_task', t.coordinated ? 'move' : 'remove', t))
-  }
-
   const { rows: counts } = await pool.query(
     `SELECT
        (SELECT count(*)::int FROM schedules WHERE workspace_id = $1) AS schedules,

@@ -8,6 +8,13 @@ import type {
   SessionWithPreview,
 } from './types'
 
+const ordinarySession = 'NOT EXISTS (SELECT 1 FROM managed_sessions m WHERE m.session_id = sessions.id)'
+
+export async function isManagedSession(sessionId: string): Promise<boolean> {
+  const { rowCount } = await pool.query('SELECT 1 FROM managed_sessions WHERE session_id = $1', [sessionId])
+  return !!rowCount
+}
+
 export async function createSession(
   workspaceId: string,
   sessionId: string,
@@ -19,7 +26,7 @@ export async function createSession(
   await pool.query(
     `INSERT INTO sessions (id, workspace_id, name, caller_user_id, source, caller_workspace_id)
      VALUES ($1, $2, $3, $4, $5, $6)
-     ON CONFLICT (id) DO UPDATE SET last_active_at = NOW()`,
+     ON CONFLICT (id) DO UPDATE SET last_active_at = NOW() WHERE ${ordinarySession}`,
     [sessionId, workspaceId, name, callerUserId ?? null, source, callerWorkspaceId ?? null],
   )
   return (await getSession(sessionId))!
@@ -232,6 +239,14 @@ export async function deleteSession(sessionId: string): Promise<boolean> {
   const client = await pool.connect()
   try {
     await client.query('BEGIN')
+    const { rowCount } = await client.query(
+      `SELECT id FROM sessions WHERE id = $1 AND ${ordinarySession} FOR UPDATE`,
+      [sessionId],
+    )
+    if (!rowCount) {
+      await client.query('ROLLBACK')
+      return false
+    }
     await client.query('DELETE FROM messages WHERE session_id = $1', [sessionId])
     const result = await client.query('DELETE FROM sessions WHERE id = $1', [sessionId])
     await client.query('COMMIT')
@@ -274,7 +289,7 @@ export async function transitionSessionStatus(
   sessionId: string,
   to: 'agent' | 'human' | 'idle',
 ): Promise<void> {
-  await pool.query('UPDATE sessions SET chat_status = $1 WHERE id = $2', [to, sessionId])
+  await pool.query(`UPDATE sessions SET chat_status = $1 WHERE id = $2 AND ${ordinarySession}`, [to, sessionId])
 }
 
 // ── Pending (queued follow-up) message ───────────────────────────────────
@@ -288,7 +303,7 @@ export async function setPendingMessage(
   sessionId: string,
   msg: SessionPendingMessage,
 ): Promise<void> {
-  await pool.query('UPDATE sessions SET pending_message = $1 WHERE id = $2', [
+  await pool.query(`UPDATE sessions SET pending_message = $1 WHERE id = $2 AND ${ordinarySession}`, [
     JSON.stringify(msg),
     sessionId,
   ])
@@ -296,7 +311,7 @@ export async function setPendingMessage(
 
 /** Drop the session's queued draft. */
 export async function clearPendingMessage(sessionId: string): Promise<void> {
-  await pool.query('UPDATE sessions SET pending_message = NULL WHERE id = $1', [sessionId])
+  await pool.query(`UPDATE sessions SET pending_message = NULL WHERE id = $1 AND ${ordinarySession}`, [sessionId])
 }
 
 /**
@@ -317,6 +332,7 @@ export async function takePendingMessage(sessionId: string): Promise<SessionPend
         SET pending_message = NULL
        FROM prev
       WHERE sessions.id = prev.id
+        AND ${ordinarySession}
         AND prev.pending_message IS NOT NULL
       RETURNING prev.pending_message`,
     [sessionId],
@@ -334,7 +350,7 @@ export async function restorePendingMessage(
   msg: SessionPendingMessage,
 ): Promise<void> {
   await pool.query(
-    'UPDATE sessions SET pending_message = $1 WHERE id = $2 AND pending_message IS NULL',
+    `UPDATE sessions SET pending_message = $1 WHERE id = $2 AND pending_message IS NULL AND ${ordinarySession}`,
     [JSON.stringify(msg), sessionId],
   )
 }
@@ -356,6 +372,7 @@ export async function claimSessionTurn(
         SET turn_claim = $2,
             turn_claim_expires_at = now() + make_interval(secs => $3)
       WHERE id = $1
+        AND ${ordinarySession}
         AND (turn_claim IS NULL OR turn_claim_expires_at <= now())`,
     [sessionId, token, ttlSeconds],
   )
@@ -370,14 +387,15 @@ export async function adoptSessionTurn(
   sessionId: string,
   token: string,
   ttlSeconds: number,
-): Promise<void> {
-  await pool.query(
+): Promise<boolean> {
+  const { rowCount } = await pool.query(
     `UPDATE sessions
         SET turn_claim = $2,
             turn_claim_expires_at = now() + make_interval(secs => $3)
-      WHERE id = $1`,
+      WHERE id = $1 AND ${ordinarySession}`,
     [sessionId, token, ttlSeconds],
   )
+  return !!rowCount
 }
 
 /** Extend a claim this holder still owns. False when it has been taken over. */
@@ -389,7 +407,7 @@ export async function renewSessionTurn(
   const { rowCount } = await pool.query(
     `UPDATE sessions
         SET turn_claim_expires_at = now() + make_interval(secs => $3)
-      WHERE id = $1 AND turn_claim = $2`,
+      WHERE id = $1 AND turn_claim = $2 AND ${ordinarySession}`,
     [sessionId, token, ttlSeconds],
   )
   return !!rowCount
@@ -400,7 +418,7 @@ export async function releaseSessionTurn(sessionId: string, token: string): Prom
   await pool.query(
     `UPDATE sessions
         SET turn_claim = NULL, turn_claim_expires_at = NULL
-      WHERE id = $1 AND turn_claim = $2`,
+      WHERE id = $1 AND turn_claim = $2 AND ${ordinarySession}`,
     [sessionId, token],
   )
 }
@@ -417,7 +435,7 @@ export async function sessionHasLiveTurn(sessionId: string): Promise<boolean> {
 
 export async function resetAllSessionsIdle(workspaceId: string): Promise<void> {
   await pool.query(
-    "UPDATE sessions SET chat_status = 'idle' WHERE workspace_id = $1 AND status = 'active' AND chat_status != 'idle'",
+    `UPDATE sessions SET chat_status = 'idle' WHERE workspace_id = $1 AND status = 'active' AND chat_status != 'idle' AND ${ordinarySession}`,
     [workspaceId],
   )
 }
@@ -445,7 +463,7 @@ export async function replicasHaveActiveTurn(
 
 export async function listActiveSessionIds(workspaceId: string): Promise<string[]> {
   const { rows } = await pool.query(
-    "SELECT id FROM sessions WHERE workspace_id = $1 AND status = 'active' AND chat_status = 'agent'",
+    `SELECT id FROM sessions WHERE workspace_id = $1 AND status = 'active' AND chat_status = 'agent' AND ${ordinarySession}`,
     [workspaceId],
   )
   return rows.map((r: { id: string }) => r.id)

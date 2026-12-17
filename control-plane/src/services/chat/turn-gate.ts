@@ -131,6 +131,12 @@ export function drainAll(): void {
  * this turn has waited past the limit. Both mean the same thing to the caller:
  * the workspace is saturated, try again.
  */
+/** Account for a recovered active turn before traffic resumes. */
+export function restoreTurn(workspaceId: string): TurnSlot {
+  activeTurns.set(workspaceId, (activeTurns.get(workspaceId) ?? 0) + 1)
+  return makeSlot(workspaceId)
+}
+
 export function acquireTurn(workspaceId: string): Promise<TurnSlot> {
   const active = activeTurns.get(workspaceId) ?? 0
   if (active < capacityOf(workspaceId)) {

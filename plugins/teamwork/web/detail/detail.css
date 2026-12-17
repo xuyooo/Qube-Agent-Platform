@@ -1,0 +1,57 @@
+.tw-detail {
+  display: grid;
+  gap: 12px;
+  padding: 18px 20px;
+  min-width: 0;
+}
+.tw-detail .tw-head > div {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+.tw-tabs {
+  display: flex;
+  gap: 6px;
+  overflow: auto;
+  padding: 3px;
+  white-space: nowrap;
+}
+.tw-tabs button[aria-current="page"] {
+  border-color: var(--tw-accent);
+  box-shadow: inset 0 -2px var(--tw-accent);
+}
+.tw-detail-list,
+.tw-overview {
+  display: grid;
+  gap: 9px;
+  overflow-wrap: anywhere;
+}
+.tw-detail-list .tw-card {
+  grid-template-columns: repeat(auto-fit, minmax(170px, max-content));
+  align-items: center;
+}
+.tw-detail :is(pre, code) {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.tw-overview h2 {
+  font-weight: 680;
+}
+
+.tw-app .tw-note {
+  display: flex;
+  gap: 10px;
+  align-items: flex-end;
+  flex-wrap: wrap;
+}
+.tw-app .tw-note label {
+  flex: 1;
+  display: grid;
+  gap: 6px;
+  min-width: 180px;
+}
+.tw-app .tw-note output {
+  flex-basis: 100%;
+  color: var(--tw-muted);
+}

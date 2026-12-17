@@ -1,0 +1,63 @@
+{{- if .Values.teamwork.image }}
+{{- if not (and .Values.afs.enabled (regexMatch "@sha256:[0-9a-f]{64}$" .Values.teamwork.image)) }}
+{{- fail "Teamwork requires ordinary AFS enabled and a digest-pinned Teamwork AFS image" }}
+{{- end }}
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: teamwork-afs-store
+spec:
+  accessModes: [ReadWriteOnce]
+  storageClassName: {{ required "teamwork.storageClass is required" .Values.teamwork.storageClass | quote }}
+  resources:
+    requests:
+      storage: {{ .Values.teamwork.storageSize | quote }}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: teamwork-afs-controller
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels: { app: teamwork-afs-controller }
+  template:
+    metadata:
+      labels: { app: teamwork-afs-controller }
+    spec:
+      initContainers:
+        - name: prepare-store
+          image: {{ .Values.teamwork.image | quote }}
+          command: ["/bin/sh", "-ec", "mkdir -p /var/lib/teamwork/store; chmod 0700 /var/lib/teamwork/store"]
+          volumeMounts:
+            - { name: store, mountPath: /var/lib/teamwork }
+      containers:
+        - name: controller
+          image: {{ .Values.teamwork.image | quote }}
+          command: ["afs-controller"]
+          args: ["/etc/afs-teamwork/controller.toml"]
+          ports:
+            - { name: managed, containerPort: 9102 }
+          readinessProbe:
+            tcpSocket: { port: managed }
+          volumeMounts:
+            - { name: store, mountPath: /var/lib/teamwork }
+            - { name: config, mountPath: /etc/afs-teamwork, readOnly: true }
+      volumes:
+        - name: store
+          persistentVolumeClaim: { claimName: teamwork-afs-store }
+        - name: config
+          secret:
+            secretName: {{ required "teamwork.controllerSecret is required" .Values.teamwork.controllerSecret | quote }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: teamwork-afs-controller
+spec:
+  selector: { app: teamwork-afs-controller }
+  ports:
+    - { name: managed, port: 9102, targetPort: managed }
+{{- end }}

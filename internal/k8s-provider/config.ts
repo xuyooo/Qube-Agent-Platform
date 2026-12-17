@@ -3,6 +3,8 @@
 // provider so spec-building (workspace-spec.ts) and lifecycle (provider.ts)
 // can share one config seam.
 
+import { readTeamworkRuntimeKey } from '../types/teamwork-runtime-key'
+
 const NAMESPACE = process.env.K8S_NAMESPACE || 'default'
 const AGENT_IMAGE_PREFIX = process.env.AGENT_IMAGE_PREFIX || 'qap-agent'
 const AGENT_IMAGE_TAG = process.env.AGENT_IMAGE_TAG || 'latest'
@@ -64,6 +66,7 @@ export interface K8sConfig {
   memoryFuseImage: string
   /** This environment may host auto-scaling workspaces (RWX storage available). */
   multiReplica: boolean
+  teamwork?: { afsImage: string; fuseSecret: string; runtimeKey: string }
   afs: {
     enabled: boolean
     image: string
@@ -72,6 +75,17 @@ export interface K8sConfig {
     storagePvc: string
     configMap: string
   }
+}
+
+function teamworkConfig(): K8sConfig['teamwork'] {
+  const afsImage = process.env.TEAMWORK_AFS_IMAGE
+  const fuseSecret = process.env.TEAMWORK_AFS_FUSE_SECRET
+  const keyFile = process.env.TEAMWORK_RUNTIME_KEY_FILE
+  if (!afsImage && !fuseSecret && !keyFile) return undefined
+  if (!AFS_ENABLED || !afsImage || !/@sha256:[a-f0-9]{64}(?![\s\S])/.test(afsImage) || !fuseSecret || !keyFile) {
+    throw new Error('Teamwork requires AFS, a pinned image, a sidecar Secret, and an environment Runtime key')
+  }
+  return { afsImage, fuseSecret, runtimeKey: readTeamworkRuntimeKey(keyFile) }
 }
 
 /** The platform's built-in environment config, derived from process.env. */
@@ -88,6 +102,7 @@ function defaultK8sConfig(): K8sConfig {
     cpServiceUrl: process.env.CP_SERVICE_URL || 'http://qap-cp:3000',
     memoryFuseImage: MEMORY_FUSE_IMAGE,
     multiReplica: WORKSPACE_MULTI_REPLICA,
+    teamwork: teamworkConfig(),
     afs: {
       enabled: AFS_ENABLED,
       image: AFS_IMAGE,

@@ -136,11 +136,6 @@ export type {
 } from '@qap/types'
 
 export type {
-  ApiTeamworkParticipant,
-  ApiTeamworkRosterCandidate,
-  ApiTeamworkSession,
-  ApiTeamworkTask,
-  TeamworkSessionRole,
 } from '@qap/types'
 
 export type {

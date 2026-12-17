@@ -1,4 +1,5 @@
-import { Hono } from 'hono'
+import { Hono, type Context } from 'hono'
+import type { PluginGuardInput, PluginMutation } from '../../../internal/types/plugin-extensions.js'
 import type { AppEnv } from '../lib/types'
 import {
   type PluginMetadata,
@@ -6,8 +7,10 @@ import {
   getPluginBundle,
   listPlugins,
   setPluginEnabled,
+  standalonePluginMutation,
   upsertPlugin,
 } from '../services/db/plugins'
+import { pluginGuardRegistry } from '../services/plugin-guard-registry'
 
 const plugins = new Hono<AppEnv>()
 
@@ -29,6 +32,8 @@ plugins.get('/', async (c) => {
       // metadata ⇒ legacy eager plugin.
       lazy: r.metadata?.lazy ?? false,
       owns: r.metadata?.owns ?? null,
+      protocol_major: r.metadata?.protocol_major ?? null,
+      fleet_app: r.metadata?.protocol_major === 1 ? r.metadata?.fleet_app ?? null : null,
     })),
   )
 })
@@ -55,6 +60,36 @@ admin.use('*', async (c, next) => {
   if (user?.role !== 'admin') return c.json({ error: 'Forbidden' }, 403)
   return next()
 })
+
+async function changePlugin(
+  c: Context<AppEnv>, id: string, operation: PluginGuardInput['operation'], mutation: PluginMutation,
+): Promise<Response | undefined> {
+  try {
+    const guard = pluginGuardRegistry.get(id)
+    if (id === 'teamwork' && !guard) {
+      return c.json({ error: 'Teamwork service unavailable', code: 'unavailable' }, 503)
+    }
+    const result = guard
+      ? await guard.mutate({
+          principal: {
+            id: c.get('user').sub,
+            role: id === 'teamwork' && c.get('pluginPublisher') ? 'service' : 'admin',
+          },
+          plugin_id: id,
+          operation,
+        }, mutation)
+      : await mutation(standalonePluginMutation)
+        ? { allowed: true as const }
+        : { allowed: false as const, code: 'not_found', message: 'Plugin not found' }
+    if (!result.allowed) {
+      const status = result.code === 'not_found' ? 404
+        : result.code === 'unavailable' ? 503 : 409
+      return c.json({ error: result.message, code: result.code }, status)
+    }
+  } catch {
+    return c.json({ error: 'Plugin change unavailable', code: 'unavailable' }, 503)
+  }
+}
 
 admin.get('/list', async (c) => {
   const rows = await listPlugins()
@@ -95,13 +130,14 @@ admin.post('/', async (c) => {
   }
 
   const buf = Buffer.from(await file.arrayBuffer())
-  await upsertPlugin({
+  const rejection = await changePlugin(c, id, 'upsert', tx => upsertPlugin({
     id,
     version,
     description: typeof description === 'string' && description ? description : null,
     bundle: buf,
     metadata,
-  })
+  }, tx))
+  if (rejection) return rejection
   return c.json({ id, version, bundle_size: buf.byteLength, lazy: metadata?.lazy ?? false })
 })
 
@@ -111,15 +147,16 @@ admin.patch('/:id', async (c) => {
   if (typeof body.enabled !== 'boolean') {
     return c.json({ error: '`enabled` must be boolean' }, 400)
   }
-  const ok = await setPluginEnabled(id, body.enabled)
-  if (!ok) return c.json({ error: 'Not found' }, 404)
-  return c.json({ id, enabled: body.enabled })
+  const enabled = body.enabled
+  const rejection = await changePlugin(c, id, enabled ? 'enable' : 'disable', tx => setPluginEnabled(id, enabled, tx))
+  if (rejection) return rejection
+  return c.json({ id, enabled })
 })
 
 admin.delete('/:id', async (c) => {
   const id = c.req.param('id')
-  const ok = await deletePlugin(id)
-  if (!ok) return c.json({ error: 'Not found' }, 404)
+  const rejection = await changePlugin(c, id, 'uninstall', tx => deletePlugin(id, tx))
+  if (rejection) return rejection
   return c.json({ success: true })
 })
 

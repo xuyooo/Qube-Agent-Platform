@@ -1,0 +1,35 @@
+{
+  "name": "@qap/teamwork",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./contracts/index.ts",
+    "./contracts": "./contracts/index.ts",
+    "./ports": "./server/ports.ts",
+    "./server": "./server/index.ts",
+    "./worker": "./worker/register.ts",
+    "./web": "./web/index.ts"
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json", "build:web": "node web/build.mjs",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "check:imports": "node scripts/check-imports.mjs && node scripts/check-database-boundaries.mjs",
+    "check:consumers": "node scripts/check-consumers.mjs",
+    "lint": "biome check contracts server worker web test scripts"
+  },
+  "dependencies": {
+    "zod": "4.3.6"
+  },
+  "devDependencies": {
+    "@biomejs/biome": "^1.9.0",
+    "@types/node": "^25.6.0",
+    "@types/pg": "8.20.0",
+    "@types/react": "^18.3.31",
+    "esbuild": "^0.28.0",
+    "pg-boss": "12.18.1",
+    "typescript": "^6.0.2",
+    "vitest": "^4.1.4"
+  }
+}

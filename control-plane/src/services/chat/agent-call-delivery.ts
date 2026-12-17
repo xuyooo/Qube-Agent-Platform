@@ -22,7 +22,7 @@ import {
   renewAgentCallDelivery,
   takeDeliverableAgentCalls,
 } from '../db/agent-calls'
-import { getSession } from '../db/sessions'
+import { getSession, isManagedSession } from '../db/sessions'
 import type { Workspace } from '../db/types'
 import { getUser } from '../db/users'
 import { getWorkspace } from '../db/workspaces'
@@ -197,6 +197,10 @@ export async function deliverAgentCallResults(
     const session = await getSession(parentSessionId)
     if (!session) {
       await dropUndeliverable(parentSessionId, ids, 'calling session was deleted', leaseToken)
+      return
+    }
+    if (await isManagedSession(parentSessionId)) {
+      await dropUndeliverable(parentSessionId, ids, 'calling session is owned by an orchestrator', leaseToken)
       return
     }
     if (session.status !== 'active') {

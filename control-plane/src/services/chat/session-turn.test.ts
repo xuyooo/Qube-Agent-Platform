@@ -14,7 +14,7 @@ beforeEach(() => {
   vi.useFakeTimers()
   vi.clearAllMocks()
   db.claimSessionTurn.mockResolvedValue(true)
-  db.adoptSessionTurn.mockResolvedValue(undefined)
+  db.adoptSessionTurn.mockResolvedValue(true)
   db.renewSessionTurn.mockResolvedValue(true)
   db.releaseSessionTurn.mockResolvedValue(undefined)
 })

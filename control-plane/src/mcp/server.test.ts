@@ -2,10 +2,6 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 vi.mock('../services/db/workspace-tokens', () => ({ verifyWorkspaceToken: vi.fn() }))
 vi.mock('../lib/session-token', () => ({ resolveToken: vi.fn() }))
-vi.mock('../services/db/teamwork', () => ({
-  findTaskBySession: vi.fn(),
-  getTeamworkTask: vi.fn(),
-}))
 vi.mock('./tools', () => ({ registerTools: vi.fn() }))
 
 import { resolveToken } from '../lib/session-token'

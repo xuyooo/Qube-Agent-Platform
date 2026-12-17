@@ -14,6 +14,7 @@
     "preview": "vite preview",
     "knip": "knip",
     "test": "vitest run",
+    "check:teamwork": "node ../plugins/teamwork/scripts/check-consumers.mjs web",
     "test:watch": "vitest",
     "i18n:scan": "node tools/i18n-tracker.cjs",
     "i18n:scan:soft": "node tools/i18n-tracker.cjs --soft",

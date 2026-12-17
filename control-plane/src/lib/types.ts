@@ -1,6 +1,6 @@
 import type { JwtPayload } from '../services/auth'
 
-export type AppEnv = { Variables: { user: JwtPayload } }
+export type AppEnv = { Variables: { user: JwtPayload; pluginPublisher?: boolean } }
 
 /**
  * Restricted principal for the runner protocol (/env/v1/*). An env token

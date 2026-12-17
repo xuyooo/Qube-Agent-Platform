@@ -1,6 +1,6 @@
 import type { ApiWorkspace } from '../../../../internal/types/api'
 import { getWorkspaceAddress } from '../../lib/workspace-address'
-import { listActiveSessionIds } from '../../services/db/sessions'
+import { isManagedSession, listActiveSessionIds } from '../../services/db/sessions'
 import type { Workspace } from '../../services/db/types'
 import { CURRENT_TEMPLATE_VERSION } from '../../services/k8s'
 
@@ -17,6 +17,7 @@ export async function interruptAgentSession(
   tag: string,
 ): Promise<{ delivered: boolean; interrupted: boolean }> {
   try {
+    if (await isManagedSession(sessionId)) return { delivered: false, interrupted: false }
     console.log(`[${tag}] Interrupting session=${sessionId}`)
     const resp = await fetch(`${address}/sessions/${sessionId}/interrupt`, { method: 'POST' })
     if (!resp.ok) {

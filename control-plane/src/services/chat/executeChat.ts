@@ -5,11 +5,11 @@ import { resetAgentCallTurnOutcome } from '../db/agent-calls'
 import { addMessage, insertUserMessageBlocks } from '../db/messages'
 import {
   getSession,
+  isManagedSession,
   restorePendingMessage,
   takePendingMessage,
   transitionSessionStatus,
 } from '../db/sessions'
-import { addTeamworkSession } from '../db/teamwork'
 import type { Workspace } from '../db/types'
 import { getWorkspace } from '../db/workspaces'
 import { pickReplicaForTurn } from '../replica-router'
@@ -28,15 +28,6 @@ interface ExecuteChatOpts {
   source: string
   /** Who initiated the turn (used for session audit on new-session creation). */
   callerUserId?: string
-  /**
-   * Optional teamwork task context. When set, the new (or resumed) session
-   * is registered as the coordinator session for this task, and the MCP
-   * handler will reverse-resolve task scope from session_id via
-   * `teamwork_sessions`. Replaces the legacy `X-Task-Id` MCP header path.
-   * The caller is responsible for validating ownership + coordinator
-   * binding before passing this; executeChat treats it as already-trusted.
-   */
-  taskId?: string | null
 }
 
 /**
@@ -84,6 +75,9 @@ export async function executeChat(opts: ExecuteChatOpts): Promise<Response> {
     const session = await getSession(sessionId)
     if (!session || session.workspace_id !== workspaceId) {
       return jsonError('Session not found for this workspace', 400)
+    }
+    if (await isManagedSession(sessionId)) {
+      return jsonError('Managed Session requires execution identity', 409, 'session_owned')
     }
     boundReplica = session.replica_ordinal ?? undefined
   }
@@ -216,23 +210,8 @@ export async function executeChat(opts: ExecuteChatOpts): Promise<Response> {
       }
     }
 
-    // Teamwork: when resuming an existing session that wasn't yet registered
-    // (e.g. an older session pre-dating this code path), ensure the row is
-    // present so MCP-time reverse lookup succeeds on the first tool call.
-    // Idempotent: `addTeamworkSession` is INSERT ... ON CONFLICT DO NOTHING.
-    if (opts.taskId && sessionId) {
-      const tid = opts.taskId
-      addTeamworkSession(tid, sessionId, 'coordinator', null).catch((e) => {
-        console.warn(
-          `[chat] teamwork coordinator registration (resume) failed task=${tid} session=${sessionId}:`,
-          e,
-        )
-      })
-    }
-    const taskIdForHook = opts.taskId
     const onNewSession = async (newSid: string) => {
       claim ??= await adoptSessionTurn(newSid)
-      if (taskIdForHook) await addTeamworkSession(taskIdForHook, newSid, 'coordinator', null)
     }
 
     const intercepted = createInterceptedSSEResponse(response, {

@@ -196,3 +196,175 @@ message SessionCommand {
 message ForceUnmount {
   string mountpoint = 1;
 }
+
+// Isolated protocol for Teamwork-managed directories. Serve these RPCs only on
+// the managed mTLS listeners. Managed IDs and tickets are never legacy dir keys.
+service ManagedControllerService {
+  rpc Identify(ManagedIdentifyRequest) returns (ManagedProviderIdentity);
+  rpc Apply(ManagedOperation) returns (ManagedOperationState);
+  rpc Fence(ManagedOperation) returns (ManagedEvidence);
+  rpc Inspect(ManagedObjectKey) returns (ManagedObjectState);
+  rpc ReadEvidence(ManagedOperation) returns (ManagedEvidence);
+  rpc ReadSnapshot(ManagedSnapshotRequest) returns (ManagedSnapshotResponse);
+  rpc ClaimAttachment(ManagedAttachmentClaim) returns (ManagedAttachment);
+  rpc RetireExecutor(ManagedExecutor) returns (ManagedExecutorRetired);
+  rpc FinishAttachment(ManagedAttachmentFinish) returns (ManagedOperationState);
+  rpc File(ManagedFileRequest) returns (ManagedFileResponse);
+}
+
+service ManagedFuseService {
+  rpc ApplyAttachment(ManagedMountRequest) returns (ManagedOperationState);
+}
+
+message ManagedIdentifyRequest {}
+
+message ManagedProviderIdentity {
+  string source = 1;
+  string provider_id = 2;
+}
+
+message ManagedOperation {
+  string owner_id = 1;
+  string task_id = 2;
+  string resource_id = 3;
+  optional string workspace_id = 4;
+  optional string external_id = 5;
+  string path = 6;
+  string op_id = 7;
+  ManagedAction action = 8;
+  uint32 op_attempt = 9;
+}
+
+enum ManagedAction {
+  MANAGED_ACTION_UNSPECIFIED = 0;
+  MANAGED_ACTION_CREATE = 1;
+  MANAGED_ACTION_MOUNT = 2;
+  MANAGED_ACTION_SEAL = 3;
+  MANAGED_ACTION_UNMOUNT = 4;
+  MANAGED_ACTION_REVOKE = 5;
+}
+
+message ManagedOperationState {
+  ManagedState state = 1;
+  string external_id = 2;
+  // Returned only to the trusted caller of Apply. Supply to the target FUSE.
+  string ticket = 3;
+}
+
+enum ManagedState {
+  MANAGED_STATE_UNSPECIFIED = 0;
+  MANAGED_STATE_REGISTERED = 1;
+  MANAGED_STATE_APPLYING = 2;
+  MANAGED_STATE_APPLIED = 3;
+  MANAGED_STATE_UNCERTAIN = 4;
+  MANAGED_STATE_FENCED = 5;
+}
+
+message ManagedObjectKey {
+  string owner_id = 1;
+  string task_id = 2;
+  string resource_id = 3;
+  optional string workspace_id = 4;
+  optional string external_id = 5;
+  string path = 6;
+}
+
+message ManagedObjectState {
+  string external_id = 1;
+  ManagedMode mode = 2;
+  bool created_only = 3;
+  uint64 revision = 4;
+}
+
+enum ManagedMode {
+  MANAGED_MODE_UNKNOWN = 0;
+  MANAGED_MODE_READ_WRITE = 1;
+  MANAGED_MODE_READ_ONLY = 2;
+  MANAGED_MODE_ABSENT = 3;
+}
+
+message ManagedEvidence {
+  string source = 1;
+  ManagedOperation operation = 2;
+  string receipt_id = 3;
+  bool covers_all_late_applications = 4;
+  string provider_id = 5;
+}
+
+message ManagedSnapshotRequest {
+  ManagedOperation seal = 1;
+  // Empty for metadata only, otherwise an absolute artifact path.
+  string path = 2;
+  uint64 offset = 3;
+}
+
+message ManagedSnapshotResponse {
+  string source = 1;
+  string snapshot_id = 2;
+  ManagedOperation seal = 3;
+  uint64 size = 4;
+  bytes data = 5;
+  string provider_id = 6;
+}
+
+message ManagedMountRequest {
+  string ticket = 1;
+}
+
+message ManagedExecutor {
+  string executor_id = 1;
+  string workspace_id = 2;
+}
+
+message ManagedExecutorRetired {}
+
+message ManagedAttachmentClaim {
+  string ticket = 1;
+  string executor_id = 2;
+  string workspace_id = 3;
+}
+
+message ManagedAttachment {
+  ManagedOperation operation = 1;
+  string external_id = 2;
+  ManagedState state = 3;
+}
+
+message ManagedAttachmentFinish {
+  string ticket = 1;
+  string executor_id = 2;
+  bool applied = 3;
+}
+
+enum ManagedFileAction {
+  MANAGED_FILE_ACTION_UNSPECIFIED = 0;
+  MANAGED_FILE_ACTION_READ = 1;
+  MANAGED_FILE_ACTION_WRITE = 2;
+  MANAGED_FILE_ACTION_LIST = 3;
+  MANAGED_FILE_ACTION_STAT = 4;
+  MANAGED_FILE_ACTION_MKDIR = 5;
+  MANAGED_FILE_ACTION_REMOVE = 6;
+  MANAGED_FILE_ACTION_RENAME = 7;
+}
+
+message ManagedFileRequest {
+  string ticket = 1;
+  string executor_id = 2;
+  ManagedFileAction action = 3;
+  string path = 4;
+  string destination = 5;
+  bytes data = 6;
+}
+
+message ManagedFileEntry {
+  string name = 1;
+  bool directory = 2;
+  uint64 size = 3;
+  uint64 modified_ms = 4;
+}
+
+message ManagedFileResponse {
+  bytes data = 1;
+  ManagedFileEntry entry = 2;
+  repeated ManagedFileEntry entries = 3;
+}

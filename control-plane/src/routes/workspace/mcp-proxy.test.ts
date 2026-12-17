@@ -144,6 +144,7 @@ describe('MCP proxy', () => {
         token: 't',
         workspaceId: 'ws1',
         sessionId: 's1',
+        executionId: null,
       })
 
       await call(`/v1/mcp/${encoded}/mcp`, 'ws_good', { 'X-Session-Token': 't' })
@@ -168,6 +169,7 @@ describe('MCP proxy', () => {
         token: 't',
         workspaceId: 'ws-other',
         sessionId: 's-other',
+        executionId: null,
       })
 
       await call(`/v1/mcp/${encoded}/mcp`, 'ws_good', { 'X-Session-Token': 't' })

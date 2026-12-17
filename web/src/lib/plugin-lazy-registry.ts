@@ -10,6 +10,39 @@
  * is async; chat/launcher may render before manifest resolves).
  */
 
+import type { AppComponentProps } from './app-registry'
+import type { ComponentType } from 'react'
+
+export interface FleetPluginDescriptor {
+  pluginId: string
+  id: string
+  title: string
+}
+
+const fleetDescriptors = new Map<string, FleetPluginDescriptor>()
+const fleetApps = new Map<string, { id: string; Component: ComponentType<AppComponentProps> }>()
+
+export function registerFleetPluginDescriptor(descriptor: FleetPluginDescriptor): void {
+  fleetDescriptors.set(descriptor.pluginId, descriptor)
+  bump()
+}
+
+export function registerFleetPluginApp(
+  pluginId: string, app: { id: string; Component: ComponentType<AppComponentProps> },
+): void {
+  fleetApps.set(pluginId, app)
+  bump()
+}
+
+export function getFleetPluginDescriptors(): FleetPluginDescriptor[] {
+  return [...fleetDescriptors.values()]
+}
+
+export function getFleetPluginApp(pluginId: string, appId: string) {
+  const app = fleetApps.get(pluginId)
+  return app?.id === appId ? app.Component : undefined
+}
+
 interface LazyPanelDescriptor {
   pluginId: string
   /** Static label shown in the app launcher / tab before the bundle's

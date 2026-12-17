@@ -1,3 +1,4 @@
+import { withWorkspaceDeletion } from './teamwork-workspaces'
 import * as jobs from '../lib/jobs'
 import { fireDeleteHooks } from '../lib/service-hooks'
 import { interruptAllSessions } from '../routes/workspaces/_shared'
@@ -48,6 +49,10 @@ export async function stopWorkspace(workspace: Workspace): Promise<void> {
  * Shared by the owner delete route and the admin fleet view.
  */
 export async function destroyWorkspace(workspace: Workspace, force = false): Promise<void> {
+  return withWorkspaceDeletion(workspace.id, () => teardownWorkspace(workspace, force))
+}
+
+async function teardownWorkspace(workspace: Workspace, force: boolean): Promise<void> {
   await interruptAllSessions(workspace, 'Delete')
   const settleFrom = Date.now()
 

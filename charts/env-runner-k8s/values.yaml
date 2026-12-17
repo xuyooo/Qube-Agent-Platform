@@ -59,6 +59,16 @@ afs:
   sharedStorageSize: 50Gi
   controllerDbSize: 1Gi
 
+# Dedicated Teamwork AFS. Leave image empty until the A0 digest and Secrets
+# documented in docs/teamwork-next/cutover.md are available.
+teamwork:
+  image: ""
+  storageClass: ""
+  storageSize: 50Gi
+  controllerSecret: ""
+  fuseSecret: ""
+  runnerSecret: ""
+
 # Reverse tunnel listeners on the runner pod; a sidecar in a workspace reaches
 # the control plane through these (fronted by the chart's Service).
 tunnel:

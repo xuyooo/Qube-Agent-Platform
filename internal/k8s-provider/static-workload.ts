@@ -80,6 +80,7 @@ export class StaticWorkload implements WorkspaceWorkload {
   private async ensureService(workspaceId: string): Promise<void> {
     const name = this.name(workspaceId)
     const labels = this.labels(workspaceId)
+    const teamworkPort = { port: 9103, targetPort: 9103, name: 'teamwork-afs' }
     await createOrAdopt(() =>
       this.coreApi.createNamespacedService(this.cfg.namespace, {
         apiVersion: 'v1',
@@ -87,11 +88,23 @@ export class StaticWorkload implements WorkspaceWorkload {
         metadata: { name, labels },
         spec: {
           selector: labels,
-          ports: WORKSPACE_SERVICE_PORTS,
+          ports: this.cfg.teamwork ? [...WORKSPACE_SERVICE_PORTS, teamworkPort] : WORKSPACE_SERVICE_PORTS,
           type: 'ClusterIP',
         },
       }),
     )
+    if (this.cfg.teamwork) {
+      const service = (await this.coreApi.readNamespacedService(name, this.cfg.namespace)).body
+      const spec = service.spec
+      if (!spec || Object.entries(labels).some(([key, value]) => service.metadata?.labels?.[key] !== value)) {
+        throw new Error('Cannot update unmanaged workspace Service')
+      }
+      const ports = spec.ports ?? []
+      if (!ports.some(port => port.name === teamworkPort.name && port.port === teamworkPort.port)) {
+        spec.ports = [...ports.filter(port => port.name !== teamworkPort.name), teamworkPort]
+        await this.coreApi.replaceNamespacedService(name, this.cfg.namespace, service)
+      }
+    }
   }
 
   private async getDeployment(workspaceId: string): Promise<k8s.V1Deployment | null> {

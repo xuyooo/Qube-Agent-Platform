@@ -3,7 +3,8 @@
   "private": true,
   "scripts": {
     "dev:sandbox": "cd sandbox-service && npm run dev",
-    "prepare": "husky"
+    "prepare": "husky",
+    "check:teamwork": "npm --prefix plugins/teamwork run typecheck && npm --prefix plugins/teamwork test && npm --prefix plugins/teamwork run check:imports && npm --prefix plugins/teamwork run build && npm --prefix plugins/teamwork run check:consumers"
   },
   "devDependencies": {
     "husky": "^9.1.7",

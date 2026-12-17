@@ -19,6 +19,8 @@ import { streamSSE } from 'hono/streaming'
 import WebSocket from 'ws'
 import type { AgentCapabilities } from '../types/events.js'
 import type { AcpSessionHandler, AgentBridge } from './acp-bridge.js'
+import { createManagedAcp } from './managed-execution.js'
+import { handleManagedAcpChat, isManagedAcpChat, registerManagedAcpRoutes } from './managed-http.js'
 import type { ChatRequest } from './types.js'
 import { AcpEventTranslator } from './universal-events.js'
 
@@ -29,6 +31,8 @@ const ACP_AUTH_REQUIRED = -32000
 
 export interface AcpAgentServerConfig {
   agentType: string
+  managedRuntime?: 'codex' | 'goose' | 'dsh'
+  managedMcpInLaunch?: boolean
   capabilities: AgentCapabilities
   keepFiles: Set<string>
   workspaceDir: string
@@ -87,8 +91,25 @@ export function createAcpAgentApp(config: AcpAgentServerConfig) {
   // dir, wired through env at spawn) can prepare it up front. Factories that
   // don't need it (codex, whose native ids are already platform UUIDs) just
   // ignore the argument.
-  let bridgeFactory: ((sessionId: string) => Promise<AgentBridge>) | null = null
+  type BridgeFactory = (sessionId: string, managed?: { sessionToken: string }) => Promise<AgentBridge>
+  let bridgeFactory: BridgeFactory | null = null
   const sessionBridges = new Map<string, AgentBridge>()
+  const ordinaryAdmissions = new Map<string, number>()
+  const managed = config.managedRuntime && createManagedAcp({
+    runtime: config.managedRuntime,
+    workspaceDir: config.workspaceDir,
+    workspaceId: config.workspaceId,
+    cpUrl: config.cpUrl,
+    mcpInLaunch: config.managedMcpInLaunch ?? false,
+    loadMcpServers: config.loadMcpServers,
+    recordUsage: config.recordUsage,
+    bridgeReady: () => bridgeFactory !== null,
+    ordinaryOwns: sessionId => ordinaryAdmissions.has(sessionId) || sessionBridges.has(sessionId),
+    openBridge: async (sessionId, sessionToken) => {
+      if (!bridgeFactory) throw new Error('ACP bridge factory not initialized')
+      return bridgeFactory(sessionId, { sessionToken })
+    },
+  })
   // Per-session count of turns currently in flight. A reference count, not a
   // flag — concurrent turns can share one session's bridge (e.g. a page
   // refresh starting a fresh turn while an older one is still draining), and
@@ -140,7 +161,7 @@ export function createAcpAgentApp(config: AcpAgentServerConfig) {
     bridgeLastActive.set(sessionId, Date.now())
   }
 
-  function setBridgeFactory(factory: (sessionId: string) => Promise<AgentBridge>) {
+  function setBridgeFactory(factory: BridgeFactory) {
     bridgeFactory = factory
   }
 
@@ -333,10 +354,29 @@ export function createAcpAgentApp(config: AcpAgentServerConfig) {
     })
   })
 
+  if (managed) {
+    registerManagedAcpRoutes(app, managed)
+    app.use('/sessions/:id/*', async (c, next) => {
+      if (managed.owns(c.req.param('id'))) {
+        return c.json({ error: 'Managed Session requires execution identity' }, 409)
+      }
+      await next()
+    })
+  }
+
   // Chat - SSE streaming endpoint
   app.post('/chat', async (c) => {
-    const body = await c.req.json<ChatRequest>()
-    const { message, session_id: sessionId, images, session_token: sessionToken } = body
+    if (managed && isManagedAcpChat(c)) return handleManagedAcpChat(managed, c)
+    let body: unknown
+    try { body = await c.req.json() } catch { return c.json({ error: 'Invalid chat request' }, 400) }
+    if (managed && isManagedAcpChat(c, body)) return handleManagedAcpChat(managed, c, body)
+    if (!body || typeof body !== 'object' || Array.isArray(body)) {
+      return c.json({ error: 'Invalid chat request' }, 400)
+    }
+    const { message, session_id: sessionId, images, session_token: sessionToken } = body as ChatRequest
+    if (sessionId && managed && managed.owns(sessionId)) {
+      return c.json({ error: 'Managed Session requires execution identity' }, 409)
+    }
     // session_token: CP-minted opaque proxy id for this session. ACP
     // binds MCP servers at createSession/loadSession (we can't rewire per
     // turn), so the token is carried into headers there and stays for the
@@ -406,7 +446,13 @@ export function createAcpAgentApp(config: AcpAgentServerConfig) {
       let turnProducedOutput = false
       const chatStartedAt = Date.now()
 
+      let admittedOrdinary = false
       try {
+        if (sessionId && managed) {
+          if (managed.owns(sessionId)) throw new Error('Managed Session requires execution identity')
+          ordinaryAdmissions.set(sessionId, (ordinaryAdmissions.get(sessionId) ?? 0) + 1)
+          admittedOrdinary = true
+        }
         // Get, load, or create ACP session — each session has its own bridge process.
         if (sessionId && sessionBridges.has(sessionId)) {
           const existing = sessionBridges.get(sessionId)!
@@ -664,6 +710,12 @@ export function createAcpAgentApp(config: AcpAgentServerConfig) {
           console.error(`[agent] Chat error session=${currentSessionId}:`, msg)
           await sink.write('message', JSON.stringify(translator.error(msg)))
           await sink.write('message', JSON.stringify(translator.sessionEnded('error')))
+        }
+      } finally {
+        if (sessionId && admittedOrdinary) {
+          const remaining = (ordinaryAdmissions.get(sessionId) ?? 1) - 1
+          if (remaining > 0) ordinaryAdmissions.set(sessionId, remaining)
+          else ordinaryAdmissions.delete(sessionId)
         }
       }
 
@@ -980,7 +1032,7 @@ export function createAcpAgentApp(config: AcpAgentServerConfig) {
 
   /** Number of live agent child processes (1 bridge : 1 session). Zero means
    *  no session is holding the agent's on-disk state open. */
-  const getLiveBridgeCount = () => sessionBridges.size
+  const getLiveBridgeCount = () => sessionBridges.size + (managed ? managed.activeCount() : 0)
 
   return { app, injectWebSocket, setBridgeFactory, getLiveBridgeCount }
 }

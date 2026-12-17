@@ -22,6 +22,7 @@ let _restartBridge: (() => Promise<void>) | undefined
 
 const { app, injectWebSocket, setBridgeFactory, getLiveBridgeCount } = createAcpAgentApp({
   agentType: 'codex',
+  managedRuntime: 'codex',
   capabilities: {
     system_prompt: true,
     mcp: true,

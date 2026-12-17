@@ -2125,82 +2125,6 @@ export const WorkspaceMemoryAttachmentPatchBodySchema = z.object({
 // CMA caps a single agent at 8 mounted stores; we mirror.
 export const WORKSPACE_MEMORY_ATTACHMENT_MAX = 8
 
-// ── Teamwork ────────────────────────────────────────────────────────────────
-
-export const ApiTeamworkTaskSchema = z.object({
-  id: z.string(),
-  owner_user_id: z.string(),
-  name: z.string(),
-  brief: z.string().nullable(),
-  coordinator_workspace_id: z.string(),
-  afs_share_id: z.string().nullable(),
-  created_at: z.string(),
-  updated_at: z.string(),
-})
-export type ApiTeamworkTask = z.infer<typeof ApiTeamworkTaskSchema>
-
-export const TeamworkSessionRoleSchema = z.enum(['coordinator', 'member'])
-export type TeamworkSessionRole = z.infer<typeof TeamworkSessionRoleSchema>
-
-export const ApiTeamworkSessionSchema = z.object({
-  task_id: z.string(),
-  session_id: z.string(),
-  role: TeamworkSessionRoleSchema,
-  parent_session_id: z.string().nullable(),
-  created_at: z.string(),
-})
-export type ApiTeamworkSession = z.infer<typeof ApiTeamworkSessionSchema>
-
-export const TeamworkSessionRegisterBodySchema = z.object({
-  session_id: z.string().min(1),
-  /** Defaults to 'coordinator' — alpha only writes coordinator sessions. */
-  role: TeamworkSessionRoleSchema.optional(),
-  /** Reserved for member sessions; set to the spawning coordinator session. */
-  parent_session_id: z.string().min(1).nullable().optional(),
-})
-
-export const TeamworkTaskCreateBodySchema = z.object({
-  name: z.string().min(1).max(100),
-  brief: z.string().max(2000).optional(),
-  coordinator_workspace_id: z.string().min(1),
-})
-
-export const TeamworkTaskPatchBodySchema = z
-  .object({
-    name: z.string().min(1).max(100),
-    brief: z.string().max(2000).nullable(),
-  })
-  .partial()
-
-export const ApiTeamworkParticipantSchema = z.object({
-  workspace_id: z.string(),
-  workspace_name: z.string(),
-  workspace_slug: z.string().nullable(),
-  workspace_visibility: z.string(),
-  joined_at: z.string(),
-})
-export type ApiTeamworkParticipant = z.infer<typeof ApiTeamworkParticipantSchema>
-
-export const TeamworkParticipantAddBodySchema = z.object({
-  workspace_id: z.string().min(1),
-})
-
-/**
- * Workspace eligible to join a teamwork roster. Same shape as CallableAgent
- * but with relaxed visibility rules — includes own private workspaces, since
- * a coordinator dispatching to its own private agent stays within one user.
- */
-export const ApiTeamworkRosterCandidateSchema = z.object({
-  id: z.string(),
-  slug: z.string().nullable(),
-  name: z.string(),
-  owner: z.string(),
-  visibility: z.string(),
-  is_own: z.boolean(),
-  status: z.string(),
-})
-export type ApiTeamworkRosterCandidate = z.infer<typeof ApiTeamworkRosterCandidateSchema>
-
 // ── Agent requests ─────────────────────────────────────────────────────────
 // Generic human-in-loop primitive. A workspace tool (e.g. Builder Mode's
 // `*_propose` family) writes a request; the user resolves it from chat UI;
@@ -2370,7 +2294,6 @@ export const TransferItemKindSchema = z.enum([
   'template',
   'environment',
   'afs_share',
-  'teamwork_task',
   'tag',
   'credential_binding',
   'export_link',

@@ -38,6 +38,20 @@ COPY internal/theme /app/internal/theme
 # and tsconfig path "../internal/ui-sdk/src/index.ts"; deps resolve from web/node_modules.
 COPY internal/ui-sdk /app/internal/ui-sdk
 
+# @qap/types declares `zod` as a runtime dep. The web build's tsc step resolves
+# zod relative to /app/internal/types/, which has no node_modules of its
+# own, so install them here.
+RUN cd /app/internal/types && npm install --no-audit --no-fund
+
+# Both the plugin and Web import schemas from internal/types.
+COPY plugins/teamwork/package.json plugins/teamwork/package-lock.json /app/plugins/teamwork/
+RUN cd /app/plugins/teamwork && npm ci --ignore-scripts
+COPY plugins/teamwork/contracts /app/plugins/teamwork/contracts
+COPY plugins/teamwork/web /app/plugins/teamwork/web
+COPY plugins/teamwork/plugin.json /app/plugins/teamwork/plugin.json
+COPY plugins/teamwork/server/ports.ts /app/plugins/teamwork/server/ports.ts
+RUN cd /app/plugins/teamwork && npm run build:web
+
 # Build-time environment for vite — these are baked into the bundle.
 # Each is optional; unset means the corresponding feature degrades gracefully
 # (e.g. docs link hidden).
@@ -49,11 +63,6 @@ ENV VITE_DOCS_URL=$VITE_DOCS_URL
 ENV VITE_CHANNEL_GATEWAY_PUBLIC_URL=$VITE_CHANNEL_GATEWAY_PUBLIC_URL
 ENV VITE_APP_VERSION=$GIT_SHA
 ENV VITE_BUILD_TIME=$BUILD_TIME
-
-# @qap/types declares `zod` as a runtime dep. The web build's tsc step resolves
-# zod relative to /app/internal/types/, which has no node_modules of its
-# own, so install them here.
-RUN cd /app/internal/types && npm install --no-audit --no-fund
 
 # @qap/ui-sdk is consumed via its src (vite alias + tsconfig path). ui-sdk
 # lives OUTSIDE the vite root (/app/web), so vite's resolve.dedupe does NOT reach
@@ -106,7 +115,15 @@ COPY internal/titlegen /internal/titlegen
 # have to share, so the module has to be present to resolve.
 COPY internal/agent-usage /internal/agent-usage
 
+COPY plugins/teamwork/package.json plugins/teamwork/package-lock.json /plugins/teamwork/
+RUN cd /plugins/teamwork && npm ci --ignore-scripts
+COPY plugins/teamwork/contracts /plugins/teamwork/contracts
+COPY plugins/teamwork/server /plugins/teamwork/server
+COPY plugins/teamwork/worker /plugins/teamwork/worker
+COPY plugins/teamwork/scripts /plugins/teamwork/scripts
+
 RUN npm run build
+RUN node /plugins/teamwork/scripts/build-smoke.mjs /app/dist/teamwork-contract-smoke.js
 
 # Runtime image — minimal deps, prebuilt dist
 FROM node:22-bookworm-slim
@@ -126,9 +143,13 @@ RUN sed -i '/"workspaces"/d' package.json
 RUN npm ci --omit=dev
 
 COPY --from=backend-builder /app/dist ./dist
+# Verifies external zod is available from final production dependencies.
+RUN node dist/teamwork-contract-smoke.js
 COPY control-plane/migrations ./migrations
 COPY control-plane/proto ./proto
 COPY --from=frontend-builder /app/web/dist ./web/dist
+COPY --from=frontend-builder /app/plugins/teamwork/dist/teamwork.js ./teamwork/teamwork.js
+COPY plugins/teamwork/plugin.json plugins/teamwork/templates/coordinator.json ./teamwork/
 
 # Stamp the build version into the runtime env so /api/version can serve it.
 ARG GIT_SHA=dev

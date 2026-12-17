@@ -7,7 +7,7 @@
  */
 
 import { registerPanel } from '@/lib/panel-registry'
-import { matchLazyToolHandlers } from '@/lib/plugin-lazy-registry'
+import { matchLazyToolHandlers, registerFleetPluginApp } from '@/lib/plugin-lazy-registry'
 import { ensurePluginLoaded } from '@/lib/plugin-loader'
 import type { ToolMatchCtx, ToolResultHandler, WorkspacePlugin } from './types'
 
@@ -15,6 +15,7 @@ const handlers: ToolResultHandler[] = []
 const seenHandlerIds = new Set<string>()
 
 export function registerPlugin(plugin: WorkspacePlugin): void {
+  if (plugin.fleetApp) registerFleetPluginApp(plugin.id, plugin.fleetApp)
   for (const h of plugin.toolResultHandlers ?? []) {
     if (seenHandlerIds.has(h.id)) {
       console.warn(`[plugins] duplicate tool-result handler id: ${h.id}`)

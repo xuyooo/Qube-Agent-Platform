@@ -50,7 +50,6 @@ const ITEM_LABEL: Record<TransferItemKind, string> = {
   template: 'components.workspaceTransfer.items.template',
   environment: 'components.workspaceTransfer.items.environment',
   afs_share: 'components.workspaceTransfer.items.afs_share',
-  teamwork_task: 'components.workspaceTransfer.items.teamwork_task',
   tag: 'components.workspaceTransfer.items.tag',
   credential_binding: 'components.workspaceTransfer.items.credential_binding',
   export_link: 'components.workspaceTransfer.items.export_link',

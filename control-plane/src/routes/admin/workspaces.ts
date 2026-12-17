@@ -10,6 +10,7 @@ import {
   transitionTransfer,
 } from '../../services/db/workspace-transfers'
 import { getWorkspace } from '../../services/db/workspaces'
+import { TeamworkWorkspaceBusy } from '../../services/teamwork-workspaces'
 import { UsageNotDrained } from '../../services/usage/teardown'
 import { destroyWorkspace, stopWorkspace } from '../../services/workspace-lifecycle'
 import {
@@ -157,7 +158,7 @@ workspaces.delete('/:id', async (c) => {
     await destroyWorkspace(workspace, force)
     return c.json({ success: true })
   } catch (e) {
-    if (e instanceof UsageNotDrained) return c.json({ error: e.message }, 409)
+    if (e instanceof UsageNotDrained || e instanceof TeamworkWorkspaceBusy) return c.json({ error: e.message }, 409)
     return c.json({ error: e instanceof Error ? e.message : 'Failed to delete workspace' }, 500)
   }
 })

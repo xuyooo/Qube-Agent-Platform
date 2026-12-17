@@ -52,6 +52,8 @@ function recordUsage(sessionId: string, usage: unknown): void {
 
 const { app, injectWebSocket, setBridgeFactory } = createAcpAgentApp({
   agentType: 'dsh',
+  managedRuntime: 'dsh',
+  managedMcpInLaunch: true,
   capabilities: {
     system_prompt: true,
     mcp: true,

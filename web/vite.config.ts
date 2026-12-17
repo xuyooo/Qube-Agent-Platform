@@ -32,11 +32,18 @@ function devPluginsMiddleware(): Plugin {
                   bundlePath: path.join(absRoot, e.name, 'dist', `${e.name}.js`),
                 }))
                 .filter((e) => fs.existsSync(e.bundlePath))
-                .map((e) => ({
-                  id: e.id,
-                  version: 'dev',
-                  bundleUrl: `/dev-plugins/${e.id}/${e.id}.js`,
-                }))
+                .map((e) => {
+                  const file = path.join(absRoot, e.id, 'plugin.json')
+                  const metadata: { protocol_major?: number; fleet_app?: unknown } =
+                    fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, 'utf8')) : {}
+                  return {
+                    id: e.id,
+                    version: 'dev',
+                    bundleUrl: `/dev-plugins/${e.id}/${e.id}.js`,
+                    protocol_major: metadata.protocol_major,
+                    fleet_app: metadata.fleet_app,
+                  }
+                })
             : []
           res.setHeader('Content-Type', 'application/json')
           res.setHeader('Cache-Control', 'no-cache')
@@ -84,6 +91,11 @@ export default defineConfig(({ mode }) => {
     ],
     resolve: {
       alias: {
+        '@qap/teamwork/contracts': path.resolve(
+          __dirname,
+          '../plugins/teamwork/contracts/index.ts',
+        ),
+        '@qap/teamwork/web': path.resolve(__dirname, '../plugins/teamwork/web/index.ts'),
         '@': path.resolve(__dirname, './src'),
         '@qap/types': path.resolve(__dirname, '../internal/types/index.ts'),
         '@qap/sse-consumer': path.resolve(

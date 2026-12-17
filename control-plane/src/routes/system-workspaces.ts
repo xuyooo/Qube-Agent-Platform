@@ -7,7 +7,7 @@ import { resolveAgentAddress } from '../lib/workspace-address'
 import { chatTurnHooks } from '../services/chat/executeChat'
 import { buildUserMessageBlocks } from '../services/chat/request'
 import { addMessage, getMessagesWithBlocks, insertUserMessageBlocks } from '../services/db/messages'
-import { getSession, listSessionsByCaller, transitionSessionStatus } from '../services/db/sessions'
+import { getSession, isManagedSession, listSessionsByCaller, transitionSessionStatus } from '../services/db/sessions'
 import { getWorkspace, listSystemWorkspaces } from '../services/db/workspaces'
 
 const systemWorkspaces = new Hono<AppEnv>()
@@ -109,7 +109,7 @@ systemWorkspaces.post('/:id/chat', async (c) => {
   // If continuing a session, verify ownership
   if (requestSessionId) {
     const session = await getSession(requestSessionId)
-    if (!session || session.workspace_id !== workspace.id || session.caller_user_id !== userId) {
+    if (!session || session.workspace_id !== workspace.id || session.caller_user_id !== userId || await isManagedSession(requestSessionId)) {
       return c.json({ error: 'Session not found' }, 404)
     }
   }

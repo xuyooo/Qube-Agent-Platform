@@ -7,6 +7,7 @@ import type {
 } from '../types/environments'
 import { type RuntimeMode, assertNever } from '../types/runtime-mode'
 import { WORKSPACE_TOKEN_ENV } from '../types/workspace-token'
+import { teamworkRuntimeBearer } from '../types/teamwork-runtime-key'
 import { AutoScalingWorkload } from './auto-scaling-workload'
 import { type K8sConfig, defaultCfg } from './config'
 import { type K8sResourceStatus, StaticWorkload } from './static-workload'
@@ -255,7 +256,12 @@ export class KubernetesProvider implements EnvironmentProvider {
       kind: 'Secret',
       metadata: { name, labels: workspaceLabels(this.cfg, workspaceId) },
       type: 'Opaque',
-      stringData: { [WORKSPACE_TOKEN_ENV]: token },
+      stringData: {
+        [WORKSPACE_TOKEN_ENV]: token,
+        ...(this.cfg.teamwork
+          ? { MANAGED_RUNTIME_TOKEN: teamworkRuntimeBearer(this.cfg.teamwork.runtimeKey, workspaceId) }
+          : {}),
+      },
     }
     try {
       await this.coreApi.createNamespacedSecret(this.cfg.namespace, body)

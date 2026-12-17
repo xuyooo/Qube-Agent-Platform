@@ -103,11 +103,6 @@ const TeamsSection = lazy(() =>
     default: m.TeamsSection,
   })),
 )
-const TeamworkSection = lazy(() =>
-  import('@/components/teamwork/TeamworkSection').then((m) => ({
-    default: m.TeamworkSection,
-  })),
-)
 const AdminPanel = lazy(() =>
   import('@/components/admin/AdminPanel').then((m) => ({ default: m.AdminPanel })),
 )
@@ -355,20 +350,6 @@ export function TeamsApp({ instanceId }: AppComponentProps) {
   return (
     <Suspense fallback={<AppFallback />}>
       <TeamsSection instanceId={instanceId} />
-    </Suspense>
-  )
-}
-
-/**
- * Teamwork (preview) — global app for orchestrating a coordinator agent and
- * a roster of agents around a shared task. The coordinator chats with the
- * user and dispatches via call_agent; roster members collaborate through a
- * shared AFS folder.
- */
-export function TeamworkApp({ instanceId }: AppComponentProps) {
-  return (
-    <Suspense fallback={<AppFallback />}>
-      <TeamworkSection instanceId={instanceId} />
     </Suspense>
   )
 }

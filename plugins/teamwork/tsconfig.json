@@ -1,0 +1,18 @@
+{
+  "compilerOptions": {
+    "target": "ES2022",
+    "module": "ESNext",
+    "moduleResolution": "bundler",
+    "strict": true, "jsx": "react-jsx",
+    "skipLibCheck": true,
+    "types": ["node"],
+    "noEmit": true
+  },
+  "include": [
+    "contracts/**/*.ts",
+    "server/**/*.ts",
+    "worker/**/*.ts",
+    "web/**/*.ts", "web/**/*.tsx",
+    "test/**/*.ts"
+  ]
+}

@@ -97,6 +97,7 @@ function recordUsage(sessionId: string, usage: unknown): void {
 
 const { app, injectWebSocket, setBridgeFactory } = createAcpAgentApp({
   agentType: 'goose',
+  managedRuntime: 'goose',
   capabilities: {
     system_prompt: true,
     mcp: true,

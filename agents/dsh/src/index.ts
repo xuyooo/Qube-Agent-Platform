@@ -1,5 +1,7 @@
 import { spawn } from 'node:child_process'
 import { serve } from '@hono/node-server'
+import { primeAcpMountNamespace } from '../../../internal/acp-adapter/managed-mount-namespace.js'
+import { managedRuntimeEnabled } from '../../../internal/acp-adapter/managed-security.js'
 import { loadConfigAtBoot } from '../../../internal/acp-adapter/boot.js'
 import { DshBridge } from '../../../internal/dsh-adapter/index.js'
 import { writePlatformPrompt } from '../../../internal/platform-prompt/src/index.js'
@@ -67,11 +69,12 @@ try {
 // arrives after this factory returns. `buildLaunchSpec` writes that
 // composition and hands back the command, so a config reload or a new token
 // takes effect on the next spawn without extra plumbing.
-setBridgeFactory(async (sessionId: string) => {
+setBridgeFactory(async (sessionId, managed) => {
   const bridge = new DshBridge({
     cwd: WORKSPACE_DIR,
     sessionId,
-    resolveLaunch: async (id) => buildLaunchSpec(id),
+    managed: !!managed,
+    resolveLaunch: async id => buildLaunchSpec(id, managed?.sessionToken),
   })
   await bridge.start()
   return bridge
@@ -84,6 +87,11 @@ console.log('[agent] dsh bridge factory ready')
 setRestartBridge(async () => {})
 
 // ── Start HTTP server ──
+
+if (managedRuntimeEnabled(WORKSPACE_ID)) {
+  // The composed runtime uses this exact executable for its direct Node spawn.
+  await primeAcpMountNamespace(process.execPath, WORKSPACE_DIR)
+}
 
 const port = Number.parseInt(process.env.PORT || '3001')
 const server = serve({ fetch: app.fetch, port })
