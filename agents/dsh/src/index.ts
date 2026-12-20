@@ -13,7 +13,7 @@ import {
   loadCredentials,
   loadSkills,
 } from './config.js'
-import { app, injectWebSocket, setBridgeFactory, setRestartBridge } from './server.js'
+import { app, drain, injectWebSocket, setBridgeFactory, setRestartBridge } from './server.js'
 
 writePlatformPrompt({
   agentKind: 'dsh',
@@ -89,7 +89,7 @@ setRestartBridge(async () => {})
 const port = Number.parseInt(process.env.PORT || '3001')
 const server = serve({ fetch: app.fetch, port })
 injectWebSocket(server)
-const lifecycle = installShutdown(server)
+const lifecycle = installShutdown(server, drain)
 console.log(`Agent server running on http://localhost:${port}`)
 
 // ── Start ttyd (web terminal) ──

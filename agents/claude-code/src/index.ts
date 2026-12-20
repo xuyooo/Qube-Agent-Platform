@@ -11,7 +11,7 @@ writePlatformPrompt({
   filename: 'CLAUDE.md',
   workspaceId: WORKSPACE_ID,
 })
-import { app, injectWebSocket } from './server.js'
+import { app, drain, injectWebSocket } from './server.js'
 
 process.on('uncaughtException', (err) => {
   console.error('[fatal] Uncaught exception (process kept alive):', err)
@@ -105,7 +105,7 @@ if (CP_URL) {
 const port = Number.parseInt(process.env.PORT || '3001')
 const server = serve({ fetch: app.fetch, port })
 injectWebSocket(server)
-const lifecycle = installShutdown(server)
+const lifecycle = installShutdown(server, drain)
 console.log(`Agent server running on http://localhost:${port}`)
 
 function startTtyd() {

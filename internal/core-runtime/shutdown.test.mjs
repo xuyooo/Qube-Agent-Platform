@@ -19,11 +19,29 @@ test('TERM drains a pending HTTP response and stops helpers without respawning',
   const exited = once(child, 'exit')
   const closed = once(server, 'close')
   process.kill(process.pid, 'SIGTERM')
-  await exited
+  while (!lifecycle.stopping) await new Promise((resolve) => setImmediate(resolve))
+  assert.equal(child.killed, false)
   assert.equal(lifecycle.stopping, true)
   assert.equal(server.listening, false)
-  assert.equal(child.signalCode, 'SIGTERM')
   res.end('drained')
   assert.equal(await (await result).text(), 'drained')
   await closed
+  await exited
+  assert.equal(child.signalCode, 'SIGTERM')
+})
+
+test('terminal peers get a close frame and a bounded handshake', async () => {
+  const { Drain } = await import('./shutdown.mts')
+  const drain = new Drain()
+  const events = []
+  const terminal = {
+    once: () => {},
+    close: (code) => events.push(code),
+    terminate: () => events.push('terminated'),
+  }
+  drain.watch(terminal)
+  drain.begin()
+  assert.deepEqual(events, [1001])
+  await new Promise((resolve) => setTimeout(resolve, 2100))
+  assert.deepEqual(events, [1001, 'terminated'])
 })

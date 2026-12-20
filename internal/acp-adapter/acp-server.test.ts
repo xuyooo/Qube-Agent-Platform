@@ -54,7 +54,7 @@ function fakeBridge(opts: { cancel?: () => Promise<void> } = {}) {
   }
 }
 
-function createApp(bridges: AgentBridge[], extra: Partial<AcpAgentServerConfig> = {}) {
+function fixture(bridges: AgentBridge[], extra: Partial<AcpAgentServerConfig> = {}) {
   const config: AcpAgentServerConfig = {
     agentType: 'test',
     capabilities: {} as AcpAgentServerConfig['capabilities'],
@@ -66,13 +66,17 @@ function createApp(bridges: AgentBridge[], extra: Partial<AcpAgentServerConfig> 
     loadCredentials: async () => true,
     ...extra,
   }
-  const { app, setBridgeFactory } = createAcpAgentApp(config)
+  const { app, drain, setBridgeFactory, getLiveBridgeCount } = createAcpAgentApp(config)
   setBridgeFactory(async () => {
     const next = bridges.shift()
     if (!next) throw new Error('no bridge left')
     return next
   })
-  return app
+  return { app, drain, getLiveBridgeCount }
+}
+
+function createApp(bridges: AgentBridge[], extra: Partial<AcpAgentServerConfig> = {}) {
+  return fixture(bridges, extra).app
 }
 
 function chat(app: ReturnType<typeof createApp>) {
@@ -272,5 +276,52 @@ describe('hasChildProcess', () => {
 
   it('reports a child when the process table cannot be read', () => {
     expect(hasChildProcess(10, join(tmpdir(), 'no-such-proc-dir'))).toBe(true)
+  })
+})
+
+describe('Core shutdown', () => {
+  it('drains a completed cached bridge without waiting for idle eviction', async () => {
+    const agent = fakeBridge()
+    const { app, drain, getLiveBridgeCount } = fixture([agent.bridge])
+    const res = await chat(app)
+    await vi.waitFor(() => expect(agent.promptStarted()).toBe(true))
+    agent.finish('end_turn')
+    await events(res)
+    expect(getLiveBridgeCount()).toBe(1)
+    drain.begin()
+    drain.onDrained()
+    expect(getLiveBridgeCount()).toBe(0)
+    expect(agent.bridge.destroy).toHaveBeenCalledOnce()
+    expect((await chat(app)).status).toBe(503)
+  })
+
+  it('keeps a running prompt alive until its final event', async () => {
+    const agent = fakeBridge()
+    const { app, drain } = fixture([agent.bridge])
+    const res = await chat(app)
+    await vi.waitFor(() => expect(agent.promptStarted()).toBe(true))
+    drain.begin()
+    expect(agent.bridge.destroy).not.toHaveBeenCalled()
+    agent.finish('end_turn')
+    await events(res)
+    expect(agent.bridge.destroy).toHaveBeenCalledOnce()
+  })
+
+  it('blocks bridge creation if TERM arrives during body parsing', async () => {
+    const pending = [fakeBridge().bridge]
+    const { app, drain } = fixture(pending)
+    const request = new Request('http://localhost/chat', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ message: 'hello' }),
+    })
+    const parsed = request.text.bind(request)
+    vi.spyOn(request, 'text').mockImplementation(async () => {
+      drain.begin()
+      return parsed()
+    })
+    const res = await app.fetch(request)
+    expect(res.status).toBe(503)
+    expect(pending).toHaveLength(1)
   })
 })

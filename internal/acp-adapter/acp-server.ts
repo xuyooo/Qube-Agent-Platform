@@ -1,3 +1,4 @@
+import { Drain } from '../core-runtime/shutdown.mjs'
 /**
  * Shared ACP agent HTTP server skeleton.
  *
@@ -76,6 +77,7 @@ interface SessionSink {
 
 export function createAcpAgentApp(config: AcpAgentServerConfig) {
   const app = new Hono()
+  const drain = new Drain()
   const { injectWebSocket, upgradeWebSocket } = createNodeWebSocket({ app })
 
   // 1 bridge : 1 session — each ACP session gets its own child process.
@@ -144,6 +146,20 @@ export function createAcpAgentApp(config: AcpAgentServerConfig) {
     bridgeFactory = factory
   }
 
+  // Bridge creation and session loading both await I/O before the bridge
+  // becomes visible in the cache. Keep that gap covered by the deadline.
+  const opening = new Set<AgentBridge>()
+  async function startBridge(id: string) {
+    if (drain.stopping) throw new Error('Shutting down')
+    const bridge = await bridgeFactory!(id)
+    if (drain.deadline.signal.aborted) {
+      bridge.destroy()
+      throw new Error('Shutdown deadline exceeded')
+    }
+    opening.add(bridge)
+    return bridge
+  }
+
   function destroyBridge(sessionId: string) {
     const b = sessionBridges.get(sessionId)
     if (!b) return
@@ -156,6 +172,18 @@ export function createAcpAgentApp(config: AcpAgentServerConfig) {
     // because its child died mid-turn) can't strand the next bridge for this
     // session as permanently "busy", blocking eviction/reload forever.
     busyTurns.delete(sessionId)
+  }
+
+  drain.onDrained = () => {
+    for (const sid of sessionBridges.keys()) {
+      if (isBusy(sid)) pendingDestroy.add(sid)
+      else destroyBridge(sid)
+    }
+  }
+  drain.onDeadline = () => {
+    for (const bridge of opening) bridge.destroy()
+    opening.clear()
+    for (const sid of sessionBridges.keys()) destroyBridge(sid)
   }
 
   // Periodic bridge sweep: (0) drain reload/eviction-deferred destroys whose
@@ -299,6 +327,10 @@ export function createAcpAgentApp(config: AcpAgentServerConfig) {
 
   // Middleware — skip logging for health checks
   app.use('*', async (c, next) => {
+    if (drain.stopping) {
+      c.header('Connection', 'close')
+      return c.text('Shutting down', 503)
+    }
     if (c.req.path === '/health') return next()
     const log = logger()
     return log(c, next)
@@ -336,6 +368,7 @@ export function createAcpAgentApp(config: AcpAgentServerConfig) {
   // Chat - SSE streaming endpoint
   app.post('/chat', async (c) => {
     const body = await c.req.json<ChatRequest>()
+    if (drain.stopping) return c.text('Shutting down', 503)
     const { message, session_id: sessionId, images, session_token: sessionToken } = body
     // session_token: CP-minted opaque proxy id for this session. ACP
     // binds MCP servers at createSession/loadSession (we can't rewire per
@@ -398,6 +431,7 @@ export function createAcpAgentApp(config: AcpAgentServerConfig) {
       // fresh spawn. Only reused bridges can be "process-alive but session-dead"
       // (see the prompt rebuild path below); a just-loaded/created bridge that
       // fails has a genuine cause, so we never blind-retry it.
+      let openingBridge: AgentBridge | undefined
       let reusedBridge = false
       // Set once the turn emits any translated event. Guards the rebuild-retry:
       // we only auto-recover a prompt that failed producing *nothing* (the
@@ -431,7 +465,8 @@ export function createAcpAgentApp(config: AcpAgentServerConfig) {
         if (!currentSessionId && sessionId) {
           // Session not active — spawn a new bridge and try to load persisted state.
           const bridgeStart = Date.now()
-          const newBridge = await bridgeFactory!(sessionId)
+          const newBridge = await startBridge(sessionId)
+          openingBridge = newBridge
           console.log(
             `[agent] Bridge spawned session=${sessionId} bridge_spawn=${Date.now() - bridgeStart}ms`,
           )
@@ -446,6 +481,8 @@ export function createAcpAgentApp(config: AcpAgentServerConfig) {
               mcpServers,
             })
             currentBridge = newBridge
+            if (!opening.delete(newBridge)) throw new Error('Shutdown deadline exceeded')
+            openingBridge = undefined
             sessionBridges.set(currentSessionId, newBridge)
             activeSinks.set(currentSessionId, sink)
             touchBridge(currentSessionId)
@@ -464,7 +501,7 @@ export function createAcpAgentApp(config: AcpAgentServerConfig) {
             // a different agent type can't be loaded here. Wrap the raw "not
             // found" in an actionable hint so the user knows to switch the
             // workspace's agent type back, instead of seeing an opaque error.
-            newBridge.destroy()
+            if (opening.delete(newBridge)) newBridge.destroy()
             console.error(`[agent] loadSession failed session=${sessionId}:`, err)
             const detail = err?.data?.message || err?.message || String(err)
             throw new Error(
@@ -485,7 +522,8 @@ export function createAcpAgentApp(config: AcpAgentServerConfig) {
           // own UUID.
           const draftSessionId = randomUUID()
           const bridgeStart = Date.now()
-          const newBridge = await bridgeFactory!(draftSessionId)
+          const newBridge = await startBridge(draftSessionId)
+          openingBridge = newBridge
           console.log(
             `[agent] Bridge spawned (new session) bridge_spawn=${Date.now() - bridgeStart}ms`,
           )
@@ -496,6 +534,8 @@ export function createAcpAgentApp(config: AcpAgentServerConfig) {
             `[agent] Session created session=${currentSessionId} session_create=${Date.now() - createStart}ms`,
           )
           currentBridge = newBridge
+          if (!opening.delete(newBridge)) throw new Error('Shutdown deadline exceeded')
+          openingBridge = undefined
           sessionBridges.set(currentSessionId, newBridge)
           activeSinks.set(currentSessionId, sink)
           touchBridge(currentSessionId)
@@ -587,18 +627,21 @@ export function createAcpAgentApp(config: AcpAgentServerConfig) {
           // nothing, force-rebuild from the persisted rollout and retry the
           // prompt once. A freshly loaded child that fails again means the
           // cause is upstream/content (not a stuck bridge), so we let it throw.
-          if (!reusedBridge || turnProducedOutput) throw promptErr
+          if (drain.stopping || !reusedBridge || turnProducedOutput) throw promptErr
           if (forcedInterrupts.has(currentSessionId)) throw promptErr
           console.warn(
             `[agent] Reused bridge failed with no output, rebuilding session=${currentSessionId}: ${promptErr?.message ?? promptErr}`,
           )
           destroyBridge(currentSessionId)
-          const rebuilt = await bridgeFactory!(currentSessionId)
+          const rebuilt = await startBridge(currentSessionId)
+          openingBridge = rebuilt
           await rebuilt.loadSession(currentSessionId, {
             mcpServers: config.loadMcpServers(sessionToken),
           })
           currentBridge = rebuilt
           reusedBridge = false
+          if (!opening.delete(rebuilt)) throw new Error('Shutdown deadline exceeded')
+          openingBridge = undefined
           sessionBridges.set(currentSessionId, rebuilt)
           activeSinks.set(currentSessionId, sink)
           touchBridge(currentSessionId)
@@ -633,6 +676,7 @@ export function createAcpAgentApp(config: AcpAgentServerConfig) {
           await sink.write('message', JSON.stringify(translator.sessionEnded(reason, stats)))
         }
       } catch (err: any) {
+        if (openingBridge && opening.delete(openingBridge)) openingBridge.destroy()
         if (currentSessionId && forcedInterrupts.delete(currentSessionId)) {
           for (const evt of translator.finalize()) {
             await sink.write('message', JSON.stringify(evt))
@@ -684,7 +728,7 @@ export function createAcpAgentApp(config: AcpAgentServerConfig) {
         // turn), and destroying it now would abort the still-running turn with
         // "AcpBridge destroyed". Leave the entry in pendingDestroy — whichever
         // turn exits last drains it once the bridge is genuinely idle.
-        if (pendingDestroy.has(currentSessionId)) {
+        if (drain.stopping || pendingDestroy.has(currentSessionId)) {
           if (isBusy(currentSessionId)) {
             console.log(
               `[agent] Bridge destroy still deferred — another turn in flight session=${currentSessionId}`,
@@ -778,6 +822,7 @@ export function createAcpAgentApp(config: AcpAgentServerConfig) {
       } catch {
         // No body or invalid JSON — reload all (backward compat)
       }
+      if (drain.stopping) return c.text('Shutting down', 503)
       const all = !scope || scope.length === 0
 
       const configOk = all || scope!.includes('config') ? await config.loadConfig() : false
@@ -835,9 +880,12 @@ export function createAcpAgentApp(config: AcpAgentServerConfig) {
 
       return {
         onOpen(_evt, ws) {
+          if (drain.stopping) return ws.close(1001)
+          if (ws.raw) drain.watch(ws.raw)
           backend = new WebSocket(`ws://localhost:7681/ws?arg=${encodeURIComponent(session)}`, [
             'tty',
           ])
+          drain.watch(backend)
           backend.binaryType = 'arraybuffer'
 
           backend.on('open', () => {
@@ -982,5 +1030,5 @@ export function createAcpAgentApp(config: AcpAgentServerConfig) {
    *  no session is holding the agent's on-disk state open. */
   const getLiveBridgeCount = () => sessionBridges.size
 
-  return { app, injectWebSocket, setBridgeFactory, getLiveBridgeCount }
+  return { app, drain, injectWebSocket, setBridgeFactory, getLiveBridgeCount }
 }

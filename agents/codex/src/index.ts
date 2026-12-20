@@ -17,6 +17,7 @@ import {
 } from './config.js'
 import {
   app,
+  drain,
   getLiveBridgeCount,
   injectWebSocket,
   setBridgeFactory,
@@ -100,8 +101,7 @@ const BRIDGE_OPTS = {
 
 setBridgeFactory(async () => {
   const b = new AcpBridge(BRIDGE_OPTS)
-  await b.start()
-  return b
+  return drain.start(b)
 })
 console.log('[agent] ACP bridge factory ready')
 
@@ -139,7 +139,7 @@ setInterval(() => {
 const port = Number.parseInt(process.env.PORT || '3001')
 const server = serve({ fetch: app.fetch, port })
 injectWebSocket(server)
-const lifecycle = installShutdown(server)
+const lifecycle = installShutdown(server, drain)
 console.log(`Agent server running on http://localhost:${port}`)
 
 // ── Start ttyd (web terminal) ──

@@ -20,7 +20,7 @@ import {
 
 let _restartBridge: (() => Promise<void>) | undefined
 
-const { app, injectWebSocket, setBridgeFactory, getLiveBridgeCount } = createAcpAgentApp({
+const { app, drain, injectWebSocket, setBridgeFactory, getLiveBridgeCount } = createAcpAgentApp({
   agentType: 'codex',
   capabilities: {
     system_prompt: true,
@@ -72,4 +72,4 @@ function setRestartBridge(fn: () => Promise<void>) {
   _restartBridge = fn
 }
 
-export { app, injectWebSocket, setBridgeFactory, setRestartBridge, getLiveBridgeCount }
+export { app, drain, injectWebSocket, setBridgeFactory, setRestartBridge, getLiveBridgeCount }

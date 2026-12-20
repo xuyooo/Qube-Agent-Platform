@@ -136,6 +136,10 @@ export function getPendingQuestion(
   return pendingQuestionsBySession.get(sessionId) ?? null
 }
 
+export function abortRemainingTurns() {
+  for (const turn of activeControllers.values()) turn.controller.abort()
+}
+
 export function interruptSession(sessionId: string): boolean {
   console.log(
     `[agent] interruptSession called session=${sessionId} active=${activeControllers.has(sessionId)}`,

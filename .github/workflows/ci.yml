@@ -115,6 +115,10 @@ jobs:
             echo "$changed" | sed 's|^|../|' | tr '\n' '\0' | xargs -0 npx biome check --config-path=../biome.base.json --no-errors-on-unmatched
           fi
 
+      - name: Core HTTP shutdown
+        if: matrix.ws == 'agents/codex'
+        run: node --experimental-strip-types --test internal/core-runtime/shutdown.test.mjs
+
       - name: Unit tests
         if: matrix.test != ''
         working-directory: ${{ matrix.ws }}
