@@ -19,14 +19,14 @@ jobs:
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 60
     env:
-      PR_SHA: 4355481a98e07dbb3228bb310f99782b77e4f9cd
+      PR_SHA: 71d6cd7c0ce91bd7594dad04188d6200e211c22e
       CORE: ${{ matrix.core }}
       ARCH: ${{ matrix.arch }}
     steps:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-          ref: 4355481a98e07dbb3228bb310f99782b77e4f9cd
+          ref: 71d6cd7c0ce91bd7594dad04188d6200e211c22e
       - uses: docker/setup-buildx-action@v3
       - name: Build native OCI archive
         run: |

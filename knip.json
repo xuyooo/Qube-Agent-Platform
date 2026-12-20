@@ -1,5 +1,6 @@
 {
   "workspaces": {
+    ".": { "entry": ["internal/core-runtime/shutdown.test.mjs"] },
     "control-plane": {
       "entry": [
         "scripts/*.ts",
