@@ -11,8 +11,15 @@ import { streamSSE } from 'hono/streaming'
 import WebSocket from 'ws'
 import { registerSkillRoutes } from '../../../internal/agent-skills/src/routes.js'
 import { registerUsageRoutes } from '../../../internal/agent-usage/src/routes.js'
+import { Drain } from '../../../internal/core-runtime/shutdown.mjs'
 import { registerMcpForwardRoutes } from '../../../internal/mcp-forward/src/routes.js'
-import { chat, getPendingQuestion, interruptSession, respondToQuestion } from './agent.js'
+import {
+  abortRemainingTurns,
+  chat,
+  getPendingQuestion,
+  interruptSession,
+  respondToQuestion,
+} from './agent.js'
 import {
   CP_URL,
   WORKSPACE_DIR,
@@ -27,11 +34,17 @@ import type { ChatRequest } from './types.js'
 import { UniversalEventTranslator } from './universal-events.js'
 
 export const app = new Hono()
+export const drain = new Drain()
+drain.onDeadline = abortRemainingTurns
 const { injectWebSocket, upgradeWebSocket } = createNodeWebSocket({ app })
 export { injectWebSocket }
 
 // Middleware — skip logging for health checks
 app.use('*', async (c, next) => {
+  if (drain.stopping) {
+    c.header('Connection', 'close')
+    return c.text('Shutting down', 503)
+  }
   if (c.req.path === '/health') return next()
   const log = logger()
   return log(c, next)
@@ -126,6 +139,7 @@ function switchToBufferMode(sessionId: string, expectedWriter?: SessionSink['wri
 // session_id is optional: omit for new session, provide for multi-turn conversation
 app.post('/chat', async (c) => {
   const body = await c.req.json<ChatRequest>()
+  if (drain.stopping) return c.text('Shutting down', 503)
   const { message, session_id: sessionId, images, session_token: sessionToken } = body
 
   if (!message) {
@@ -370,6 +384,7 @@ app.post('/reload-config', async (c) => {
     } catch {
       // No body or invalid JSON — reload all (backward compat)
     }
+    if (drain.stopping) return c.text('Shutting down', 503)
     const all = !scope || scope.length === 0
 
     const configOk = all || scope!.includes('config') ? await loadConfig() : false
@@ -412,9 +427,12 @@ app.get(
 
     return {
       onOpen(_evt, ws) {
+        if (drain.stopping) return ws.close(1001)
+        if (ws.raw) drain.watch(ws.raw)
         backend = new WebSocket(`ws://localhost:7681/ws?arg=${encodeURIComponent(session)}`, [
           'tty',
         ])
+        drain.watch(backend)
         backend.binaryType = 'arraybuffer'
 
         backend.on('open', () => {
@@ -537,6 +555,7 @@ app.all('/afs-files/*', makeDufsProxy('/afs-files', 'http://localhost:8001'))
 // Execute a command in the workspace container
 app.post('/exec', async (c) => {
   const body = await c.req.json<{ command: string[]; timeout_ms?: number }>()
+  if (drain.stopping) return c.text('Shutting down', 503)
   const { command, timeout_ms = 30_000 } = body
 
   if (!Array.isArray(command) || command.length === 0) {
@@ -554,6 +573,7 @@ app.post('/exec', async (c) => {
         cmd,
         args,
         {
+          signal: drain.deadline.signal,
           timeout: timeout_ms,
           maxBuffer: 1024 * 1024,
           cwd: WORKSPACE_DIR,

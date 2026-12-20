@@ -95,7 +95,7 @@ function recordUsage(sessionId: string, usage: unknown): void {
   appendFileSync(join(dir, `${sessionId}.jsonl`), `${JSON.stringify(payload)}\n`)
 }
 
-const { app, injectWebSocket, setBridgeFactory } = createAcpAgentApp({
+const { app, drain, injectWebSocket, setBridgeFactory } = createAcpAgentApp({
   agentType: 'goose',
   capabilities: {
     system_prompt: true,
@@ -147,4 +147,4 @@ function setRestartBridge(fn: () => Promise<void>) {
   _restartBridge = fn
 }
 
-export { app, injectWebSocket, setBridgeFactory, setRestartBridge }
+export { app, drain, injectWebSocket, setBridgeFactory, setRestartBridge }

@@ -2,6 +2,7 @@ import { spawn } from 'node:child_process'
 import { serve } from '@hono/node-server'
 import { AcpBridge } from '../../../internal/acp-adapter/acp-bridge.js'
 import { loadConfigAtBoot } from '../../../internal/acp-adapter/boot.js'
+import { installShutdown } from '../../../internal/core-runtime/shutdown.mjs'
 import { writePlatformPrompt } from '../../../internal/platform-prompt/src/index.js'
 import {
   CP_URL,
@@ -15,6 +16,7 @@ import {
 } from './config.js'
 import {
   app,
+  drain,
   injectWebSocket,
   setBridgeFactory,
   setRestartBridge,
@@ -117,8 +119,7 @@ setBridgeFactory(async (sessionId: string) => {
     clientCapabilitiesMeta: { goose: { customNotifications: true } },
     onExtNotification: (method, params) => trackExtNotification(sessionId, method, params),
   })
-  await b.start()
-  return b
+  return drain.start(b)
 })
 sweepOrphanSessionDirs()
 console.log('[agent] ACP bridge factory ready')
@@ -136,11 +137,13 @@ setRestartBridge(async () => {
 const port = Number.parseInt(process.env.PORT || '3001')
 const server = serve({ fetch: app.fetch, port })
 injectWebSocket(server)
+const lifecycle = installShutdown(server, drain)
 console.log(`Agent server running on http://localhost:${port}`)
 
 // ── Start ttyd (web terminal) ──
 
 function startTtyd() {
+  if (lifecycle.stopping) return
   const child = spawn(
     'ttyd',
     // -a accepts ?arg=<name> from the connection URL and appends to the
@@ -153,10 +156,12 @@ function startTtyd() {
       cwd: WORKSPACE_DIR,
     },
   )
+  lifecycle.track(child)
   child.on('error', (err) => {
     console.error('[agent] Failed to start ttyd:', err.message)
   })
   child.on('exit', (code) => {
+    if (lifecycle.stopping) return
     console.warn(`[agent] ttyd exited with code ${code}, restarting in 2s...`)
     setTimeout(startTtyd, 2000)
   })
@@ -166,13 +171,16 @@ startTtyd()
 // ── Start dufs (file browser) ──
 
 function startDufs(label: string, servePath: string, port: string, restart: () => void) {
+  if (lifecycle.stopping) return
   const child = spawn('dufs', [servePath, '-A', '--allow-symlink', '--port', port], {
     stdio: 'inherit',
   })
+  lifecycle.track(child)
   child.on('error', (err) => {
     console.error(`[agent] Failed to start dufs (${label}):`, err.message)
   })
   child.on('exit', (code) => {
+    if (lifecycle.stopping) return
     console.warn(`[agent] dufs (${label}) exited with code ${code}, restarting in 2s...`)
     setTimeout(restart, 2000)
   })

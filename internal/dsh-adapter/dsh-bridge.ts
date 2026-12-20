@@ -64,17 +64,30 @@ export class DshBridge {
   }
 
   /** Spawn the runtime and complete the handshake, once per bridge. */
+  private starting?: Promise<DshRuntime>
   private async ensureRuntime(sessionId: string): Promise<DshRuntime> {
+    if (this.starting) return this.starting
+    this.starting = this.launchRuntime(sessionId)
+    try {
+      return await this.starting
+    } finally {
+      this.starting = undefined
+    }
+  }
+
+  private async launchRuntime(sessionId: string): Promise<DshRuntime> {
     if (this.runtime !== undefined) return this.runtime
     const spec = await this.options.resolveLaunch(sessionId)
+    if (this.destroyed) throw new Error('dsh bridge destroyed')
     const runtime = new DshRuntime(spec, this.options.cwd)
+    this.runtime = runtime
     try {
       await runtime.start()
+      if (this.destroyed) throw new Error('dsh bridge destroyed')
     } catch (error) {
-      await runtime.close()
+      if (this.runtime === runtime) await this.closeRuntime()
       throw error
     }
-    this.runtime = runtime
     return runtime
   }
 
