@@ -19,14 +19,14 @@ jobs:
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 60
     env:
-      PR_SHA: 71d6cd7c0ce91bd7594dad04188d6200e211c22e
+      PR_SHA: 01b6540c9e3002929a7d38646463ad52061ec9e9
       CORE: ${{ matrix.core }}
       ARCH: ${{ matrix.arch }}
     steps:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-          ref: 71d6cd7c0ce91bd7594dad04188d6200e211c22e
+          ref: 01b6540c9e3002929a7d38646463ad52061ec9e9
       - uses: docker/setup-buildx-action@v3
       - name: Build native OCI archive
         run: |
@@ -84,7 +84,57 @@ jobs:
           test "$(podman inspect -f '{{.State.Running}}' core)" = true
           podman top core pid ppid comm
           podman exec core grep -E '^(Name|Pid|SigCgt):' /proc/1/status
+          # The client shares only the isolated network namespace. The server
+          # still runs the image's unmodified default entry as PID 1.
+          podman run --pull=never --network container:core -i "localhost/qap-$CORE:$PR_SHA" node - > client.log 2>&1 <<'NODE' &
+          const net = require('node:net')
+          const { once } = require('node:events')
+          const assert = require('node:assert/strict')
+          const WebSocket = require('/app/node_modules/ws')
+          async function request(method, path, payload) {
+            const socket = net.connect(3001, '127.0.0.1')
+            const data = []
+            socket.on('data', chunk => data.push(chunk))
+            await once(socket, 'connect')
+            socket.write([method+' '+path+' HTTP/1.1','Host: localhost','Content-Type: application/json','Content-Length: '+payload.length,'Connection: keep-alive','',''].join('\r\n')+payload.slice(0,1))
+            return async function finish(next) {
+              const closed = once(socket,'close')
+              socket.write(payload.slice(1)+(next?'GET /health HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n':''))
+              await closed
+              return [...Buffer.concat(data).toString().matchAll(/HTTP\/1\.1 (\d+)/g)].map(m=>Number(m[1]))
+            }
+          }
+          async function test() {
+            const ws = new WebSocket('ws://127.0.0.1:3001/terminal/ws', 'tty')
+            await once(ws,'open')
+            const closing = once(ws,'close')
+            const put = await request('PUT','/files/acceptance.json','{"check":1}')
+            const chat = await request('POST','/chat','{"message":"test"}')
+            await new Promise(resolve=>setTimeout(resolve,300))
+            assert.equal(ws.readyState, WebSocket.OPEN)
+            console.log('client ready')
+            const [code] = await closing
+            console.log('WS close',code)
+            assert.equal(code,1001)
+            const [upload, delayed] = await Promise.all([put(true),chat(false)])
+            console.log('upload/keepalive',upload,'delayed chat',delayed)
+            assert.equal(upload.length,2)
+            assert.ok(upload[0]>=200 && upload[0]<300)
+            assert.equal(upload[1],503)
+            assert.deepEqual(delayed,[503])
+          }
+          test().catch(e=>{console.error(e);process.exit(1)})
+          NODE
+          client=$!
+          for i in {1..100}; do
+            if grep -q 'client ready' client.log; then break; fi
+            if ! kill -0 "$client"; then cat client.log; exit 1; fi
+            sleep 0.15
+          done
+          grep -q 'client ready' client.log || { cat client.log; exit 1; }
           podman stop --time 20 core 2>&1 | tee stop.log
+          wait "$client" || { cat client.log; exit 1; }
+          cat client.log
           state=$(podman inspect -f '{{.State.Status}} {{.State.ExitCode}} {{.State.OOMKilled}}' core)
           echo "Stopped $state"
           test "$state" = 'exited 0 false'
