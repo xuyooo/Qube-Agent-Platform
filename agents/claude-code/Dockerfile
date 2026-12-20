@@ -10,6 +10,7 @@ WORKDIR /build
 
 # Copy shared packages (compile-time only)
 COPY internal/types/ ./internal/types/
+COPY internal/core-runtime/shutdown.mts ./internal/core-runtime/shutdown.mts
 COPY internal/agent-skills/ ./internal/agent-skills/
 COPY internal/platform-prompt/ ./internal/platform-prompt/
 COPY internal/agent-usage/ ./internal/agent-usage/

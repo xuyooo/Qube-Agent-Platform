@@ -9,11 +9,13 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        core: [goose]
-        arch: [amd64]
+        core: [claude-code, codex, goose, dsh]
+        arch: [amd64, arm64]
         include:
           - arch: amd64
             runner: ubuntu-24.04
+          - arch: arm64
+            runner: ubuntu-24.04-arm
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 60
     env:
@@ -73,23 +75,22 @@ jobs:
             goose) version 1.61.1 goose --version ;;
             dsh) version 0.2.2-rc.5 node -p 'require("/app/node_modules/@deepseek-ai/dsh-session-title/package.json").version' ;;
           esac
-      - name: Diagnose default PID 1 and stop
+      - name: Verify default PID 1 shutdown
         run: |
           set -euo pipefail
+          test "$(podman inspect -f '{{.State.Running}}' core)" = true
           podman top core pid ppid comm
-          podman exec core grep -E '^(Name|Pid|SigIgn|SigCgt|SigBlk):' /proc/1/status
-          podman stop --time 20 core &
-          stopper=$!
-          sleep 3
-          if test "$(podman inspect -f '{{.State.Running}}' core)" = true; then
-            podman exec core grep -E '^(Name|Pid|SigIgn|SigCgt|SigBlk):' /proc/1/status
-            podman exec core node -e 'fetch("http://localhost:3001/health").then(r=>console.log("during stop",r.status))'
-          fi
-          wait "$stopper"
-          podman inspect -f 'exit={{.State.ExitCode}} oom={{.State.OOMKilled}}' core
-          podman logs core
-          podman run -d --name control --network none --tmpfs /mnt/afs:rw,mode=1777 "localhost/qap-$CORE:$GITHUB_SHA" node -e 'process.on("SIGTERM",()=>{console.log("control received TERM");process.exit(0)});setInterval(()=>{},1000);console.log("ready")'
-          sleep 2
-          podman stop --time 20 control
-          podman logs control
-          podman inspect -f 'control={{.State.ExitCode}}' control
+          podman exec core grep -E '^(Name|Pid|SigCgt):' /proc/1/status
+          podman stop --time 20 core 2>&1 | tee stop.log
+          state=$(podman inspect -f '{{.State.Status}} {{.State.ExitCode}} {{.State.OOMKilled}}' core)
+          echo "Stopped $state"
+          test "$state" = 'exited 0 false'
+          if grep -Eiq 'SIGKILL|failed to stop' stop.log; then exit 1; fi
+          podman logs core 2>&1 | tee server.log
+          grep -F '[core] SIGTERM' server.log
+          grep -F '[core] HTTP closed' server.log
+          test "$(grep -Fc '[core] child closed' server.log)" -eq 3
+      - name: Collect service logs
+        if: always()
+        run: |
+          if podman container exists core; then podman logs core; fi

@@ -16,6 +16,7 @@ WORKDIR /build
 
 # Copy shared packages (compile-time only)
 COPY internal/types/ ./internal/types/
+COPY internal/core-runtime/shutdown.mts ./internal/core-runtime/shutdown.mts
 COPY internal/acp-adapter/ ./internal/acp-adapter/
 COPY internal/dsh-adapter/ ./internal/dsh-adapter/
 COPY internal/agent-skills/ ./internal/agent-skills/

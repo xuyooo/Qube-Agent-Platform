@@ -1,4 +1,5 @@
 import { spawn } from 'node:child_process'
+import { installShutdown } from '../../../internal/core-runtime/shutdown.mjs'
 import { serve } from '@hono/node-server'
 import { primeAcpMountNamespace } from '../../../internal/acp-adapter/managed-mount-namespace.js'
 import { managedRuntimeEnabled } from '../../../internal/acp-adapter/managed-security.js'
@@ -96,20 +97,24 @@ if (managedRuntimeEnabled(WORKSPACE_ID)) {
 const port = Number.parseInt(process.env.PORT || '3001')
 const server = serve({ fetch: app.fetch, port })
 injectWebSocket(server)
+const lifecycle = installShutdown(server)
 console.log(`Agent server running on http://localhost:${port}`)
 
 // ── Start ttyd (web terminal) ──
 
 function startTtyd() {
+  if (lifecycle.stopping) return
   const child = spawn(
     'ttyd',
     ['-W', '-a', '-p', '7681', 'tmux', '-f', '/etc/tmux.conf', 'new-session', '-A', '-s'],
     { stdio: 'inherit', cwd: WORKSPACE_DIR },
   )
+  lifecycle.track(child)
   child.on('error', (err) => {
     console.error('[agent] Failed to start ttyd:', err.message)
   })
   child.on('exit', (code) => {
+    if (lifecycle.stopping) return
     console.warn(`[agent] ttyd exited with code ${code}, restarting in 2s...`)
     setTimeout(startTtyd, 2000)
   })
@@ -119,13 +124,16 @@ startTtyd()
 // ── Start dufs (file browser) ──
 
 function startDufs(label: string, servePath: string, port: string, restart: () => void) {
+  if (lifecycle.stopping) return
   const child = spawn('dufs', [servePath, '-A', '--allow-symlink', '--port', port], {
     stdio: 'inherit',
   })
+  lifecycle.track(child)
   child.on('error', (err) => {
     console.error(`[agent] Failed to start dufs (${label}):`, err.message)
   })
   child.on('exit', (code) => {
+    if (lifecycle.stopping) return
     console.warn(`[agent] dufs (${label}) exited with code ${code}, restarting in 2s...`)
     setTimeout(restart, 2000)
   })
