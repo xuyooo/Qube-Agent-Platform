@@ -51,7 +51,7 @@ jobs:
           echo "Local image $id config $config"
           test "${id#sha256:}" = "${config#sha256:}"
           test "$(podman image inspect "$id" --format '{{.Architecture}}')" = "$ARCH"
-          podman run --pull=never --network none -d --name core "$id"
+          podman run --pull=never --network none --tmpfs /mnt/afs:rw,mode=1777 -d --name core "$id"
       - name: Health
         run: |
           for i in {1..60}; do
@@ -80,5 +80,7 @@ jobs:
         run: |
           if podman container exists core; then
             podman logs core
-            podman rm -f core
+            podman stop --time 20 core
+            podman inspect --format 'Exit code {{.State.ExitCode}}' core
+            podman rm core
           fi
