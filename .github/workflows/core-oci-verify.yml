@@ -1,0 +1,99 @@
+name: Core OCI acceptance
+on:
+  push:
+    branches: [verify/core-main-oci]
+permissions:
+  contents: read
+jobs:
+  verify:
+    strategy:
+      fail-fast: false
+      matrix:
+        core: [claude-code, codex, goose, dsh]
+        arch: [amd64, arm64]
+        include:
+          - arch: amd64
+            runner: ubuntu-24.04
+          - arch: arm64
+            runner: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 60
+    env:
+      PR_SHA: 4355481a98e07dbb3228bb310f99782b77e4f9cd
+      CORE: ${{ matrix.core }}
+      ARCH: ${{ matrix.arch }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          ref: 4355481a98e07dbb3228bb310f99782b77e4f9cd
+      - uses: docker/setup-buildx-action@v3
+      - name: Build native OCI archive
+        run: |
+          set -euo pipefail
+          test "$(dpkg --print-architecture)" = "$ARCH"
+          test "$(git rev-parse HEAD)" = "$PR_SHA"
+          echo "$PR_SHA $CORE $ARCH $(uname -m)"
+          grep -F 'qap-agent-browser-cli@sha256:d0e294c86e7dd881587b561d6b615b7147923b01c20520493931ca1ba506fbe1' "agents/$CORE/Dockerfile"
+          docker buildx build --platform "linux/$ARCH" --no-cache \
+            -f "agents/$CORE/Dockerfile" --build-arg "GIT_SHA=$PR_SHA" \
+            --provenance=false --sbom=false --output "type=oci,dest=$RUNNER_TEMP/image.tar" \
+            -t "localhost/qap-$CORE:$PR_SHA" .
+      - name: Load and start default entry
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP"
+          tar -xOf image.tar index.json > index.json
+          manifest=$(jq -er '.manifests | select(length==1) | .[0].digest' index.json)
+          echo "OCI manifest $manifest"
+          tar -xOf image.tar "blobs/sha256/${manifest#sha256:}" > manifest.json
+          config=$(jq -er '.config.digest' manifest.json)
+          if ! command -v podman; then sudo apt-get update && sudo apt-get install -y podman; fi
+          podman load -i image.tar
+          id=$(podman image inspect "localhost/qap-$CORE:$PR_SHA" --format '{{.Id}}')
+          echo "Local image $id config $config"
+          test "${id#sha256:}" = "${config#sha256:}"
+          test "$(podman image inspect "$id" --format '{{.Architecture}}')" = "$ARCH"
+          podman run --pull=never --network none --tmpfs /mnt/afs:rw,mode=1777 -d --name core "$id"
+      - name: Health
+        run: |
+          for i in {1..60}; do
+            if podman exec core node -e 'fetch("http://127.0.0.1:3001/health",{signal:AbortSignal.timeout(3000)}).then(async r=>{console.log(r.status,await r.text());process.exitCode=Number(r.status!==200)})'; then exit 0; fi
+            sleep 1
+          done
+          exit 1
+      - name: Installed versions
+        run: |
+          set -euo pipefail
+          version() {
+            expected=$1
+            shift
+            podman exec core "$@" 2>&1 | tee /dev/stderr | grep -F "$expected"
+          }
+          version 0.45.0 agent-browser --version
+          version 0.12.0 gog --version
+          case "$CORE" in
+            claude-code) version 0.3.283 node -p 'require("/app/node_modules/@anthropic-ai/claude-agent-sdk/package.json").version' ;;
+            codex) version 2.0.1 codex-acp --version ;;
+            goose) version 1.52.0 goose --version ;;
+            dsh) version 0.1.7-rc.2 node -p 'require("/app/node_modules/@deepseek-ai/dsh-session-title/package.json").version' ;;
+          esac
+      - name: Verify default PID 1 shutdown
+        run: |
+          set -euo pipefail
+          test "$(podman inspect -f '{{.State.Running}}' core)" = true
+          podman top core pid ppid comm
+          podman exec core grep -E '^(Name|Pid|SigCgt):' /proc/1/status
+          podman stop --time 20 core 2>&1 | tee stop.log
+          state=$(podman inspect -f '{{.State.Status}} {{.State.ExitCode}} {{.State.OOMKilled}}' core)
+          echo "Stopped $state"
+          test "$state" = 'exited 0 false'
+          if grep -Eiq 'SIGKILL|failed to stop' stop.log; then exit 1; fi
+          podman logs core 2>&1 | tee server.log
+          grep -F '[core] SIGTERM' server.log
+          grep -F '[core] HTTP closed' server.log
+          test "$(grep -Fc '[core] child closed' server.log)" -eq 3
+      - name: Collect service logs
+        if: always()
+        run: |
+          if podman container exists core; then podman logs core; fi
