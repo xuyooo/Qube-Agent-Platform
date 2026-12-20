@@ -15,14 +15,16 @@ const requestHeaders = [
 /** Per-turn loopback hop keeps the Core token out of SDK argv and environment. */
 export async function openManagedMcp(sessionToken: string) {
   const auth = cpAuthHeaders()
-  if (!CP_URL || !WORKSPACE_ID || !auth.Authorization) throw new Error('MCP unavailable')
+  const cpUrl = CP_URL
+  const workspaceId = WORKSPACE_ID
+  if (!cpUrl || !workspaceId || !auth.Authorization) throw new Error('MCP unavailable')
 
   const app = new Hono()
   app.all('/platform', async (c) => {
     const headers = new Headers({
       ...auth,
-      'X-Workspace-ID': WORKSPACE_ID,
-      'X-Agent-ID': WORKSPACE_ID,
+      'X-Workspace-ID': workspaceId,
+      'X-Agent-ID': workspaceId,
       'X-Session-Token': sessionToken,
     })
     for (const name of requestHeaders) {
@@ -32,7 +34,7 @@ export async function openManagedMcp(sessionToken: string) {
 
     try {
       const method = c.req.method
-      const response = await fetch(`${CP_URL.replace(/\/+$/, '')}/mcp`, {
+      const response = await fetch(`${cpUrl.replace(/\/+$/, '')}/mcp`, {
         method,
         headers,
         body: method === 'GET' || method === 'HEAD' ? undefined : await c.req.arrayBuffer(),

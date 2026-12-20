@@ -62,6 +62,37 @@ export interface AcpAgentServerConfig {
   getMaxSteps?: () => number
 }
 
+/**
+ * The user-facing part of an error that says the agent lost its worker process.
+ *
+ * codex-acp restarts its app-server worker on the next request after the worker
+ * exits, and fails the prompt in flight with `data.restartable`. The first line
+ * of that message explains what happened; the rest is the worker's stderr tail
+ * (ANSI-coloured log lines), which belongs in the agent's log, not the chat.
+ */
+function workerLostMessage(err: { message?: unknown; data?: { restartable?: unknown } }) {
+  if (typeof err.data?.restartable !== 'boolean' || typeof err.message !== 'string')
+    return undefined
+  return err.message.split('\n')[0]
+}
+
+/**
+ * A short tag for codex-acp's `data.codexErrorInfo`, which is either a plain
+ * code (`"usageLimitExceeded"`) or a single-key object whose value may carry
+ * the HTTP status (`{ responseStreamDisconnected: { httpStatusCode: 502 } }`).
+ */
+function codexErrorTag(info: unknown): string | undefined {
+  if (typeof info === 'string') return info || undefined
+  if (info === null || typeof info !== 'object') return undefined
+  const [kind, details] = Object.entries(info)[0] ?? []
+  if (!kind) return undefined
+  const status =
+    details !== null && typeof details === 'object' && 'httpStatusCode' in details
+      ? (details as { httpStatusCode?: unknown }).httpStatusCode
+      : undefined
+  return typeof status === 'number' ? `${kind}, HTTP ${status}` : kind
+}
+
 function stepBudgetMessage(maxSteps: number): string {
   return `Reached this turn's step budget (${maxSteps} tool calls). Raise the workspace's max steps, or send a new message to continue from here.`
 }
@@ -698,7 +729,7 @@ export function createAcpAgentApp(config: AcpAgentServerConfig) {
           // ACP authRequired (-32000) arrives bare, without the provider's
           // response, so name the likely fix instead of echoing it.
           const cause = err.data?.message
-          const tag = err.data?.codex_error_info ?? err.data?.error_code
+          const tag = codexErrorTag(err.data?.codexErrorInfo) ?? err.data?.error_code
           const msg =
             err.code === ACP_AUTH_REQUIRED
               ? 'The model provider rejected the credentials (authentication required). Check the API key configured for this provider.'
@@ -706,7 +737,7 @@ export function createAcpAgentApp(config: AcpAgentServerConfig) {
                 ? tag
                   ? `${cause} (${tag})`
                   : cause
-                : err.message || JSON.stringify(err)
+                : workerLostMessage(err) || err.message || JSON.stringify(err)
           console.error(`[agent] Chat error session=${currentSessionId}:`, msg)
           await sink.write('message', JSON.stringify(translator.error(msg)))
           await sink.write('message', JSON.stringify(translator.sessionEnded('error')))

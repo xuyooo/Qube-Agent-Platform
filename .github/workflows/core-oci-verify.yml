@@ -1,0 +1,84 @@
+name: Core OCI acceptance
+on:
+  push:
+    branches: [verify/core-oci-afe1444]
+permissions:
+  contents: read
+jobs:
+  verify:
+    strategy:
+      fail-fast: false
+      matrix:
+        core: [claude-code, codex, goose, dsh]
+        arch: [amd64, arm64]
+        include:
+          - arch: amd64
+            runner: ubuntu-24.04
+          - arch: arm64
+            runner: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 60
+    env:
+      CORE: ${{ matrix.core }}
+      ARCH: ${{ matrix.arch }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: docker/setup-buildx-action@v3
+      - name: Build native OCI archive
+        run: |
+          set -euo pipefail
+          test "$(dpkg --print-architecture)" = "$ARCH"
+          echo "$GITHUB_SHA $CORE $ARCH $(uname -m)"
+          grep -F 'qap-agent-browser-cli@sha256:d0e294c86e7dd881587b561d6b615b7147923b01c20520493931ca1ba506fbe1' "agents/$CORE/Dockerfile"
+          docker buildx build --platform "linux/$ARCH" --no-cache \
+            -f "agents/$CORE/Dockerfile" --build-arg "GIT_SHA=$GITHUB_SHA" \
+            --provenance=false --sbom=false --output "type=oci,dest=$RUNNER_TEMP/image.tar" \
+            -t "localhost/qap-$CORE:$GITHUB_SHA" .
+      - name: Load and start default entry
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP"
+          tar -xOf image.tar index.json > index.json
+          manifest=$(jq -er '.manifests | select(length==1) | .[0].digest' index.json)
+          echo "OCI manifest $manifest"
+          tar -xOf image.tar "blobs/sha256/${manifest#sha256:}" > manifest.json
+          config=$(jq -er '.config.digest' manifest.json)
+          if ! command -v podman; then sudo apt-get update && sudo apt-get install -y podman; fi
+          podman load -i image.tar
+          id=$(podman image inspect "localhost/qap-$CORE:$GITHUB_SHA" --format '{{.Id}}')
+          echo "Local image $id config $config"
+          test "${id#sha256:}" = "${config#sha256:}"
+          test "$(podman image inspect "$id" --format '{{.Architecture}}')" = "$ARCH"
+          podman run --pull=never --network none -d --name core "$id"
+      - name: Health
+        run: |
+          for i in {1..60}; do
+            if podman exec core node -e 'fetch("http://127.0.0.1:3001/health",{signal:AbortSignal.timeout(3000)}).then(async r=>{console.log(r.status,await r.text());process.exitCode=Number(r.status!==200)})'; then exit 0; fi
+            sleep 1
+          done
+          exit 1
+      - name: Installed versions
+        run: |
+          set -euo pipefail
+          version() {
+            expected=$1
+            shift
+            podman exec core "$@" 2>&1 | tee /dev/stderr | grep -F "$expected"
+          }
+          version 0.45.0 agent-browser --version
+          version 0.41.0 gog --version
+          case "$CORE" in
+            claude-code) version 0.3.336 node -p 'require("/app/node_modules/@anthropic-ai/claude-agent-sdk/package.json").version' ;;
+            codex) version 2.13.0 codex-acp --version ;;
+            goose) version 1.61.1 goose --version ;;
+            dsh) version 0.2.2-rc.5 node -p 'require("/app/node_modules/@deepseek-ai/dsh-session-title/package.json").version' ;;
+          esac
+      - name: Startup logs
+        if: always()
+        run: |
+          if podman container exists core; then
+            podman logs core
+            podman rm -f core
+          fi
